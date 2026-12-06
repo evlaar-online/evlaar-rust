@@ -1,7 +1,15 @@
-# Ferrite's linux-x64 build needs glibc 2.38. libferrite_tracy.so fails on
-# Debian 12 (glibc 2.36), which is what ghcr.io/sturdystubs/aioegg:production
-# is. Debian 13 has glibc 2.41. The egg scripts still come from that image.
-FROM ghcr.io/sturdystubs/aioegg:production AS egg
+# Ferrite's linux-x64 build needs glibc 2.38. Debian 13 has glibc 2.41.
+# Startup scripts are vendored in vendor/aioegg. See vendor/aioegg/UPSTREAM.
+FROM debian:trixie-slim AS keepstdio
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends gcc libc6-dev \
+	&& rm -rf /var/lib/apt/lists/*
+
+COPY vendor/aioegg/shims/keepstdio.c /tmp/keepstdio.c
+RUN gcc -shared -fPIC -O2 -o /libkeepstdio.so /tmp/keepstdio.c -ldl
 
 FROM debian:trixie-slim
 
@@ -28,10 +36,17 @@ RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-l
 		| tar -xz -C /usr/local --strip-components=1 \
 	&& node --version
 
-COPY --from=egg /usr/local/lib/libkeepstdio.so /usr/local/lib/libkeepstdio.so
-COPY --from=egg /node_modules/ws /node_modules/ws
-COPY --from=egg /entrypoint.js /entrypoint.js
-COPY --from=egg /js /js
+COPY --from=keepstdio /libkeepstdio.so /usr/local/lib/libkeepstdio.so
+
+# ws 8.21.0 is the release the snapshotted image carried. Skip optional native peers.
+RUN mkdir -p /tmp/ws \
+	&& npm install --prefix /tmp/ws --omit=dev --omit=optional --no-fund --no-audit ws@8.21.0 \
+	&& mkdir -p /node_modules \
+	&& cp -a /tmp/ws/node_modules/ws /node_modules/ws \
+	&& rm -rf /tmp/ws
+
+COPY vendor/aioegg/entrypoint.js /entrypoint.js
+COPY vendor/aioegg/js /js
 
 COPY wrapper.js /wrapper.js
 COPY wrapper-helpers.js /wrapper-helpers.js

@@ -393,8 +393,11 @@ assert.strictEqual(engine.classifyDownloadLine("Validating /a"), null);
 
 const dockerfile = fs.readFileSync("./Dockerfile", "utf8");
 assert.match(dockerfile, /debian:trixie-slim/);
-assert.match(dockerfile, /COPY --from=egg \/entrypoint\.js \/entrypoint\.js/);
-assert.match(dockerfile, /COPY --from=egg \/js \/js/);
+assert.doesNotMatch(dockerfile, /ghcr\.io\/sturdystubs\/aioegg/);
+assert.match(dockerfile, /COPY vendor\/aioegg\/entrypoint\.js \/entrypoint\.js/);
+assert.match(dockerfile, /COPY vendor\/aioegg\/js \/js/);
+assert.match(dockerfile, /ws@8\.21\.0/);
+assert.match(dockerfile, /keepstdio\.c/);
 assert.match(dockerfile, /COPY engine\.js \/engine\.js/);
 assert.match(dockerfile, /CMD \["node", "\/engine-preload\.js"\]/);
 const preload = fs.readFileSync("./engine-preload.js", "utf8");

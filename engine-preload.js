@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
-// The base image owns startup. This preload keeps that code and only redirects
-// the branch, Oxide download, and Carbon download when Game Engine is Ferrite.
+// The vendored entrypoint and /js tree own startup. This preload keeps that
+// code and only redirects the branch, Oxide download, and Carbon download
+// when Game Engine is Ferrite.
 const Module = require("module");
 const fs = require("fs");
 const path = require("path");
