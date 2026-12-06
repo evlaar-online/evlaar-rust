@@ -1,4 +1,4 @@
-Snapshot of the startup scripts from ghcr.io/sturdystubs/aioegg:production.
+Snapshot of the third-party startup scripts this image used to copy at build time.
 
 Image index: sha256:ab6be372868ac632ef1e5b57b7fcc43868683c455465c278083d36730f50e5ef
 linux/amd64 manifest: sha256:bdb420652089d3e9ac410537915b88db6afc912677f74cbc9b5a907d713280b3
@@ -9,10 +9,10 @@ Copied from that image:
 
 shims/keepstdio.c is the source that image compiled into
 /usr/local/lib/libkeepstdio.so and then deleted. It comes from
-SturdyStubs/pterodactyl-images commit 4800625ef5fa374a8cc017671648bf00ac18a9b4
+pterodactyl-images commit 4800625ef5fa374a8cc017671648bf00ac18a9b4
 (games/carbon/shims/keepstdio.c). This image builds the library itself.
 
 The ws package is installed at image build as ws@8.21.0, the version shipped
 in that image, without its optional native peer dependencies.
 
-The Docker build does not pull ghcr.io/sturdystubs/aioegg.
+The Docker build does not pull that image.

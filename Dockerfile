@@ -1,5 +1,5 @@
 # Ferrite's linux-x64 build needs glibc 2.38. Debian 13 has glibc 2.41.
-# Startup scripts are vendored in vendor/aioegg. See vendor/aioegg/UPSTREAM.
+# Startup scripts are vendored in vendor/startup. See vendor/startup/UPSTREAM.
 FROM debian:trixie-slim AS keepstdio
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -8,7 +8,7 @@ RUN apt-get update \
 	&& apt-get install -y --no-install-recommends gcc libc6-dev \
 	&& rm -rf /var/lib/apt/lists/*
 
-COPY vendor/aioegg/shims/keepstdio.c /tmp/keepstdio.c
+COPY vendor/startup/shims/keepstdio.c /tmp/keepstdio.c
 RUN gcc -shared -fPIC -O2 -o /libkeepstdio.so /tmp/keepstdio.c -ldl
 
 FROM debian:trixie-slim
@@ -45,8 +45,8 @@ RUN mkdir -p /tmp/ws \
 	&& cp -a /tmp/ws/node_modules/ws /node_modules/ws \
 	&& rm -rf /tmp/ws
 
-COPY vendor/aioegg/entrypoint.js /entrypoint.js
-COPY vendor/aioegg/js /js
+COPY vendor/startup/entrypoint.js /entrypoint.js
+COPY vendor/startup/js /js
 
 COPY wrapper.js /wrapper.js
 COPY wrapper-helpers.js /wrapper-helpers.js
