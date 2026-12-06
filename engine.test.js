@@ -68,6 +68,26 @@ assert.strictEqual(ferritePlan.url, engine.OXIDE_LINUX.ferrite);
 assert.deepStrictEqual(engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "0", ENGINE: "ferrite", FRAMEWORK: "carbon" }), { action: "upstream" });
 assert.strictEqual(engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "unity", FRAMEWORK: "carbon" }).action, "upstream");
 assert.strictEqual(engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "ferrite", FRAMEWORK: "oxide-ferrite" }).action, "upstream");
+assert.match(engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "ferrite", FRAMEWORK: "oxide-ferrite" }).skipped, /leaves the Carbon files unchanged/);
+assert.match(engine.oxideUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "ferrite", FRAMEWORK: "carbon" }).skipped, /leaves the Oxide files unchanged/);
+assert.strictEqual(engine.oxideUpdatePlan({ FRAMEWORK_UPDATE: "1", FRAMEWORK: "oxide" }).skipped, undefined);
+assert.strictEqual(engine.readManagedVersion(Buffer.from("2.0.4163.0 Version=2.0.3809.0")), "2.0.4163");
+assert.strictEqual(engine.readManagedVersion(Buffer.from("92.0.8022-ferrite+42b549cb 2.0.8022-ferrite+42b549cb6971edcc Version=2.0.3818.0")), "2.0.8022-ferrite");
+assert.strictEqual(engine.readManagedVersion(Buffer.from("3.0.117-DebugUnix+14d8867bf72eb6d5")), "3.0.117-DebugUnix");
+const versionFs = {
+	readFileSync(file) {
+		if (file.endsWith("Oxide.Core.dll")) return Buffer.from("2.0.4163.0 Version=2.0.3809.0");
+		if (file.endsWith("Oxide.Rust.dll")) return Buffer.from("2.0.8022-ferrite+42b549cb6971edcc");
+		if (file.endsWith("Oxide.Ferrite.dll")) return Buffer.from("2.0.2.0");
+		if (file.endsWith("Carbon.Ferrite.dll")) return Buffer.from("3.0.117-DebugUnix+14d8867bf72e");
+		throw new Error("missing " + file);
+	}
+};
+assert.strictEqual(
+	engine.describeInstalledVersions(versionFs, "/home/container", ["Oxide Core", "Oxide Rust", "Oxide Ferrite"]),
+	"Oxide Core 2.0.4163, Oxide Rust 2.0.8022-ferrite, Oxide Ferrite 2.0.2"
+);
+assert.strictEqual(engine.describeInstalledVersions(versionFs, "/home/container", ["Carbon"]), "Carbon 3.0.117-DebugUnix");
 const carbonPlan = engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "ferrite", FRAMEWORK: "carbon" });
 assert.strictEqual(carbonPlan.url, engine.CARBON_FERRITE.debug);
 assert.strictEqual(carbonPlan.label, "Carbon");
@@ -413,6 +433,9 @@ assert.match(expandStartup(engine.startupForExpansion(guarded), { FRAMEWORK: "ox
 assert.match(preload, /downloadConsole\.tick/);
 assert.match(preload, /isDownloadCommand/);
 assert.match(preload, /installOxideZip/);
+assert.match(preload, /Downloading and overwriting the installed files/);
+assert.match(preload, /Overwrote Ferrite Oxide/);
+assert.match(preload, /describeInstalledVersions/);
 assert.match(preload, /carbonPath/);
 assert.match(preload, /installCarbonArchive/);
 assert.doesNotMatch(preload, /libdoorstop/);

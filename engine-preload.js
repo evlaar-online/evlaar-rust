@@ -39,40 +39,54 @@ const startupFacade = {
 const oxideFacade = {
 	async updateOxide() {
 		const plan = engine.oxideUpdatePlan(process.env);
-		if (plan.action !== "download") return upstreamOxide.updateOxide();
+		if (plan.action !== "download") {
+			if (plan.skipped) {
+				const { Info } = originalRequire.call(module, "/js/helpers/messages");
+				Info(plan.skipped);
+			}
+			return upstreamOxide.updateOxide();
+		}
 
 		const { Info } = originalRequire.call(module, "/js/helpers/messages");
 		const { Check_Modding_Root_Folder } = originalRequire.call(module, "/js/helpers/modding_root_update");
 		const { fetchToFile } = originalRequire.call(module, "/js/utils/http");
 		const { spawnStreaming } = originalRequire.call(module, "/js/utils/proc");
-		Info("Updating Oxide for Ferrite (new-engine)...");
+		Info("Updating Oxide for Ferrite (new-engine). Downloading and overwriting the installed files...");
 		await engine.installOxideZip(plan.url, {
 			fetchToFile,
 			spawnStreaming,
 			fs,
 			checkModdingRoot: Check_Modding_Root_Folder
 		});
-		Info("Done updating Oxide for Ferrite. Assemblies load from oxide/.oxide.");
+		const versions = engine.describeInstalledVersions(fs, "/home/container", ["Oxide Core", "Oxide Rust", "Oxide Ferrite"]);
+		Info("Overwrote Ferrite Oxide." + (versions ? " " + versions + "." : " Assemblies load from oxide/.oxide."));
 	}
 };
 
 const carbonFacade = {
 	async updateCarbon(modifiedStartup) {
 		const plan = engine.carbonUpdatePlan(process.env);
-		if (plan.action !== "download") return upstreamCarbon.updateCarbon(modifiedStartup);
+		if (plan.action !== "download") {
+			if (plan.skipped) {
+				const { Info } = originalRequire.call(module, "/js/helpers/messages");
+				Info(plan.skipped);
+			}
+			return upstreamCarbon.updateCarbon(modifiedStartup);
+		}
 
 		const { Info } = originalRequire.call(module, "/js/helpers/messages");
 		const { Check_Modding_Root_Folder } = originalRequire.call(module, "/js/helpers/modding_root_update");
 		const { fetchToFile } = originalRequire.call(module, "/js/utils/http");
 		const { spawnStreaming } = originalRequire.call(module, "/js/utils/proc");
-		Info("Updating " + plan.label + " for Ferrite (new-engine)...");
+		Info("Updating " + plan.label + " for Ferrite (new-engine). Downloading and overwriting the installed files...");
 		await engine.installCarbonArchive(plan.url, {
 			fetchToFile,
 			spawnStreaming,
 			fs,
 			checkModdingRoot: Check_Modding_Root_Folder
 		});
-		Info("Done updating " + plan.label + " for Ferrite. HarmonyMods/Carbon.Ferrite.dll loads the carbon folder.");
+		const versions = engine.describeInstalledVersions(fs, "/home/container", ["Carbon"]);
+		Info("Overwrote " + plan.label + " for Ferrite." + (versions ? " " + versions + "." : " HarmonyMods/Carbon.Ferrite.dll loads the carbon folder."));
 		return modifiedStartup;
 	}
 };

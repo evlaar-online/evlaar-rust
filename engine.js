@@ -99,15 +99,32 @@ function moddingRootFor(framework) {
 	return "";
 }
 
+function selectedFrameworkLabel(framework) {
+	const name = lc(framework);
+	if (name.startsWith("oxide")) return "Oxide";
+	if (name.startsWith("carbon") && name.includes("minimal")) return "Carbon Minimal";
+	if (name.startsWith("carbon")) return "Carbon";
+	if (name === "vanilla" || name === "") return "Vanilla";
+	return String(framework || "Vanilla");
+}
+
 function oxideUpdatePlan(env) {
 	const sourceEnv = env || {};
 	if (String(sourceEnv.FRAMEWORK_UPDATE || "") !== "1") return { action: "upstream" };
-	if (lc(sourceEnv.FRAMEWORK) !== FERRITE_FRAMEWORK) return { action: "upstream" };
-	return {
-		action: "download",
-		url: OXIDE_LINUX.ferrite,
-		label: "Ferrite"
-	};
+	if (lc(sourceEnv.FRAMEWORK) === FERRITE_FRAMEWORK) {
+		return {
+			action: "download",
+			url: OXIDE_LINUX.ferrite,
+			label: "Ferrite"
+		};
+	}
+	if (normalizeEngine(sourceEnv.ENGINE) === "ferrite") {
+		return {
+			action: "upstream",
+			skipped: "Framework is " + selectedFrameworkLabel(sourceEnv.FRAMEWORK) + ". This start leaves the Oxide files unchanged."
+		};
+	}
+	return { action: "upstream" };
 }
 
 function carbonUpdatePlan(env) {
@@ -115,7 +132,12 @@ function carbonUpdatePlan(env) {
 	if (String(sourceEnv.FRAMEWORK_UPDATE || "") !== "1") return { action: "upstream" };
 	if (normalizeEngine(sourceEnv.ENGINE) !== "ferrite") return { action: "upstream" };
 	const framework = lc(sourceEnv.FRAMEWORK);
-	if (!framework.startsWith("carbon")) return { action: "upstream" };
+	if (!framework.startsWith("carbon")) {
+		return {
+			action: "upstream",
+			skipped: "Framework is " + selectedFrameworkLabel(sourceEnv.FRAMEWORK) + ". This start leaves the Carbon files unchanged."
+		};
+	}
 	const minimal = framework.includes("minimal");
 	return {
 		action: "download",
@@ -316,6 +338,59 @@ function createLineSplitter(onLine) {
 	};
 }
 
+// AssemblyInformationalVersion looks like 2.0.8022-ferrite+<commit> or
+// 3.0.117-DebugUnix+<commit>. AssemblyVersion is the dotted fallback.
+function versionTexts(buffer) {
+	const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(String(buffer == null ? "" : buffer));
+	return bytes.toString("latin1") + "\n" + bytes.toString("utf16le");
+}
+
+function readManagedVersion(buffer) {
+	const text = versionTexts(buffer);
+	const informational = /(?:^|[^0-9.])(\d+\.\d+\.\d+-[A-Za-z][\w.-]*?)(?:\+[0-9a-f]+)?(?=[^0-9A-Za-z.+-]|$)/g;
+	let info;
+	while ((info = informational.exec(text))) {
+		const major = Number(info[1].split(".")[0]);
+		if (major >= 1 && major <= 20) return info[1];
+	}
+
+	const referenced = new Set();
+	const reference = /Version=(\d+\.\d+\.\d+\.\d+)/g;
+	let match;
+	while ((match = reference.exec(text))) referenced.add(match[1]);
+	const own = /(?:^|[^0-9.])(\d+\.\d+\.\d+\.\d+)(?=[^0-9.]|$)/g;
+	while ((match = own.exec(text))) {
+		if (!referenced.has(match[1])) return match[1].replace(/(\.0)+$/, "");
+	}
+	return "";
+}
+
+const INSTALLED_VERSION_FILES = [
+	["Oxide Core", "oxide/.oxide/Oxide.Core.dll"],
+	["Oxide Rust", "oxide/.oxide/Oxide.Rust.dll"],
+	["Oxide Ferrite", "oxide/.oxide/Oxide.Ferrite.dll"],
+	["Carbon", "HarmonyMods/Carbon.Ferrite.dll"]
+];
+
+function describeInstalledVersions(fsImpl, root, names) {
+	if (!fsImpl || typeof fsImpl.readFileSync !== "function") return "";
+	const base = root || "/home/container";
+	const wanted = names || null;
+	const parts = [];
+	for (let i = 0; i < INSTALLED_VERSION_FILES.length; i++) {
+		const item = INSTALLED_VERSION_FILES[i];
+		if (wanted && wanted.indexOf(item[0]) === -1) continue;
+		let version = "";
+		try {
+			version = readManagedVersion(fsImpl.readFileSync(path.join(base, item[1])));
+		} catch (err) {
+			version = "";
+		}
+		if (version) parts.push(item[0] + " " + version);
+	}
+	return parts.join(", ");
+}
+
 async function installOxideZip(url, deps) {
 	await deps.fetchToFile(url, "/home/container/umod.zip");
 	await deps.spawnStreaming("unzip", ["-o", "-q", "umod.zip"], { cwd: "/home/container" });
@@ -344,6 +419,8 @@ module.exports = {
 	oxideExtensionDirectory,
 	oxideUpdatePlan,
 	carbonUpdatePlan,
+	readManagedVersion,
+	describeInstalledVersions,
 	ferriteExtensionPlan,
 	removeDisabledExtensions,
 	createFrameworkFacade,
