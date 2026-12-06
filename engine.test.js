@@ -31,7 +31,7 @@ function extractMarked(script, name) {
 	return script.slice(start, end);
 }
 
-const eggs = fs.readdirSync(".").filter((name) => name.startsWith("egg-") && name.endsWith(".json"));
+const eggs = fs.readdirSync(".").filter((name) => name.startsWith("evlaar-rust") && name.endsWith(".json"));
 assert.ok(eggs.length > 0);
 
 const cases = [
