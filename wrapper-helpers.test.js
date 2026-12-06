@@ -411,8 +411,8 @@ assert.strictEqual(
 	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/egg-ga-rust-2.2.json"
 );
 assert.deepStrictEqual(Object.keys(egg.docker_images), [
-	"ghcr.io/evlaar-online/aioegg:production",
-	"ghcr.io/evlaar-online/aioegg-staging:staging"
+	"ghcr.io/evlaar-online/evlaar-rust:production",
+	"ghcr.io/evlaar-online/evlaar-rust-staging:staging"
 ]);
 assert.match(egg.startup, /tr '\[:upper:\]' '\[:lower:\]'/);
 assert.match(egg.startup, /^\.\/RustDedicated /);
@@ -435,7 +435,7 @@ assert.match(logFile.description, /panel console/);
 assert.match(logFile.description, /log file/);
 
 const workflow = fs.readFileSync("./.github/workflows/publish.yml", "utf8");
-assert.match(workflow, /aioegg:production/);
+assert.match(workflow, /evlaar-rust:production/);
 
 // RCON close/error only schedule reconnects; they never terminate the wrapper.
 const rconLifecycle = wrapper.slice(

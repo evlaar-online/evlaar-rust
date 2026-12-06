@@ -12,8 +12,8 @@
         "steam_disk_space"
     ],
     "docker_images": {
-        "ghcr.io/evlaar-online/aioegg:production": "ghcr.io/evlaar-online/aioegg:production",
-        "ghcr.io/evlaar-online/aioegg-staging:staging": "ghcr.io/evlaar-online/aioegg-staging:staging"
+        "ghcr.io/evlaar-online/evlaar-rust:production": "ghcr.io/evlaar-online/evlaar-rust:production",
+        "ghcr.io/evlaar-online/evlaar-rust-staging:staging": "ghcr.io/evlaar-online/evlaar-rust-staging:staging"
     },
     "file_denylist": [],
     "startup": "./RustDedicated -batchmode -nographics $( fw=$(printf '%s' \"${FRAMEWORK}\" | tr '[:upper:]' '[:lower:]'); case \"$fw\" in oxide*) printf %s \"+oxide.directory \\\"oxide\\\"\" ;; vanilla) ;; *) printf %s \"-carbon.rootdir \\\"carbon\\\"\" ;; esac ) +server.port {{SERVER_PORT}} +server.queryport {{QUERY_PORT}} +server.identity \"{{SERVER_IDENTITY}}\" +server.gamemode \"{{GAMEMODE}}\" +rcon.port {{RCON_PORT}} +rcon.ip 0.0.0.0 +rcon.web true +server.hostname \\\"{{HOSTNAME}}\\\" +server.description \\\"{{DESCRIPTION}}\\\" +server.url \"{{SERVER_URL}}\" +server.headerimage \"{{SERVER_IMG}}\" +server.logoimage \"{{SERVER_LOGO}}\" +server.maxplayers {{MAX_PLAYERS}} +rcon.password \"{{RCON_PASS}}\" +server.saveinterval {{SAVEINTERVAL}} +app.port {{APP_PORT}} $( [ -z \"${MAP_URL}\" ] && printf %s \"+server.worldsize \\\"{{WORLD_SIZE}}\\\" +server.seed \\\"{{WORLD_SEED}}\\\"\" || printf %s \"+server.levelurl \\\"${MAP_URL}\\\"\" ) $( [ -n \"{{APP_PUBLIC_IP}}\" ] && printf %s \"+app.publicip \\\"{{APP_PUBLIC_IP}}\\\"\" ) $( [ -n \"{{SERVER_TAGS}}\" ] && printf %s \"+server.tags \\\"{{SERVER_TAGS}}\\\"\" ) -logfile - {{ADDITIONAL_ARGS}}",
