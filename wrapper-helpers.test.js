@@ -20,6 +20,7 @@ const {
 	carbonRestartRequested,
 	carbonRelaunchDecision,
 	closeSocketQuietly,
+	createBootLineCondenser,
 	DEDICATED_EXECUTABLES
 } = require("./wrapper-helpers");
 
@@ -251,6 +252,48 @@ assert.ok(stampLogLines("Server startup complete", fixedNow)[0].includes("Server
 assert.strictEqual(hasLogTimestamp("15-11-2026 21:04:05 Server startup complete"), true);
 assert.strictEqual(hasLogTimestamp("2026-11-15 21:04:05 Server startup complete"), true);
 assert.strictEqual(hasLogTimestamp("Server startup complete"), false);
+
+const condenseBoot = createBootLineCondenser();
+const bootLines = [
+	"06-12-2026 22:40:47 [CrashSessionMarker]{\"processorType\":\"AMD Ryzen 9 9950X 16-Core Processor\",\"graphicsDeviceName\":\"Null Device\"}",
+	"06-12-2026 22:40:47 System",
+	"06-12-2026 22:40:47 Name: 994e8ecb-7613-4f34-945b-d8adc7f498ed",
+	"06-12-2026 22:40:47 OS: Linux 6.8.0-151-generic Debian GNU/Linux 13 (trixie) 64bit",
+	"06-12-2026 22:40:47 CPU",
+	"06-12-2026 22:40:47 Model: AMD Ryzen 9 9950X 16-Core Processor",
+	"06-12-2026 22:40:47 Cores: 1",
+	"06-12-2026 22:40:47 Memory: 126397 MB",
+	"06-12-2026 22:40:47 GPU",
+	"06-12-2026 22:40:47 Model: Null Device",
+	"06-12-2026 22:40:47 API: NULL 1.0 [1.0]",
+	"06-12-2026 22:40:47 Memory: 128 MB",
+	"06-12-2026 22:40:47 SM: 30",
+	"06-12-2026 22:40:47 Process",
+	"06-12-2026 22:40:47 Memory: 219 MB",
+	"06-12-2026 22:40:47 Mono",
+	"06-12-2026 22:40:47 Collects: 5",
+	"06-12-2026 22:40:47 Memory: 20 MB",
+	"06-12-2026 22:40:47 [Bootstrap] Loading Game Manifest",
+	"06-12-2026 22:40:47 Manifest Metadata Loaded",
+	"06-12-2026 22:40:47 42727 pooled strings",
+	"06-12-2026 22:40:47 17550 prefab properties",
+	"06-12-2026 22:40:47 430 effect categories",
+	"06-12-2026 22:40:47 2432 entity names",
+	"06-12-2026 22:40:47 [Bootstrap] Loading Game Manifest done in 0.12s",
+	"06-12-2026 22:40:47 Server startup complete"
+];
+const condensed = [];
+for (let i = 0; i < bootLines.length; i++) condensed.push.apply(condensed, condenseBoot(bootLines[i]));
+assert.deepStrictEqual(condensed, [
+	"Host: AMD Ryzen 9 9950X 16-Core Processor, 1 core, 126397 MB, Debian GNU/Linux 13, GPU Null Device",
+	"Manifest: 42727 pooled strings, 17550 prefab properties, 430 effect categories, 2432 entity names in 0.12s",
+	"06-12-2026 22:40:47 Server startup complete"
+]);
+const stray = createBootLineCondenser();
+assert.deepStrictEqual(stray("System").concat(stray("hostname: My Rust Server")), [
+	"System",
+	"hostname: My Rust Server"
+]);
 assert.strictEqual(isUnsolicitedRconBroadcast(0), true);
 assert.strictEqual(isUnsolicitedRconBroadcast(-1), true);
 assert.strictEqual(isUnsolicitedRconBroadcast("0"), true);
@@ -402,6 +445,7 @@ assert.match(wrapper, /retargetUnityLogfile\(startupCmd\)/);
 assert.match(wrapper, /followUnityLog\(unityLogPath\)/);
 assert.match(wrapper, /ensureDedicatedExecutables\(fs\)/);
 assert.match(wrapper, /closeSocketQuietly\(socket\)/);
+assert.match(wrapper, /createBootLineCondenser\(/);
 assert.match(wrapper, /if \(!line \|\| hasLogTimestamp\(line\)\) continue;/);
 
 const egg = JSON.parse(fs.readFileSync("./evlaar-rust-2.2.json", "utf8"));

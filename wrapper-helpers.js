@@ -367,6 +367,138 @@ function carbonRelaunchDecision(state) {
 	return (source.relaunches || 0) < 1;
 }
 
+const BOOT_HOST_HEADERS = { System: 1, CPU: 1, GPU: 1, Process: 1, Mono: 1 };
+
+function shortenHostOs(os) {
+	const debian = String(os).match(/Debian GNU\/Linux \d+/);
+	if (debian) return debian[0];
+	return String(os).replace(/\s+/g, " ").trim();
+}
+
+function hostSummary(hw) {
+	const parts = [];
+	if (hw.cpu && hw.cores) {
+		parts.push(hw.cpu + ", " + hw.cores + (hw.cores === "1" ? " core" : " cores"));
+	} else if (hw.cpu) {
+		parts.push(hw.cpu);
+	} else if (hw.cores) {
+		parts.push(hw.cores + (hw.cores === "1" ? " core" : " cores"));
+	}
+	if (hw.ram) parts.push(hw.ram);
+	if (hw.os) parts.push(shortenHostOs(hw.os));
+	if (hw.gpu) parts.push("GPU " + hw.gpu);
+	return parts.length ? "Host: " + parts.join(", ") : "";
+}
+
+// Ferrite prints the same machine details twice: a long session record that
+// wraps in the panel, then System/CPU/GPU/Mono on their own lines. Keep one
+// host line and one manifest line.
+function createBootLineCondenser() {
+	let mode = "";
+	let header = "";
+	let buffered = [];
+	const hw = { cpu: "", cores: "", ram: "", os: "", gpu: "" };
+	let manifest = [];
+	let manifestBuffered = [];
+	let manifestOpen = false;
+
+	function clearHost() {
+		mode = "";
+		header = "";
+		buffered = [];
+		hw.cpu = "";
+		hw.cores = "";
+		hw.ram = "";
+		hw.os = "";
+		hw.gpu = "";
+	}
+
+	function clearManifest() {
+		manifest = [];
+		manifestBuffered = [];
+		manifestOpen = false;
+	}
+
+	return function condenseBootLines(line) {
+		const raw = String(line == null ? "" : line).replace(/\r/g, "");
+		const body = unstampedLogLine(raw).trim();
+		const out = [];
+
+		function finishHost() {
+			if (mode !== "hw") return;
+			const summary = hostSummary(hw);
+			if (summary) out.push(summary);
+			else {
+				for (let i = 0; i < buffered.length; i++) out.push(buffered[i]);
+			}
+			clearHost();
+		}
+
+		function finishManifest() {
+			if (!manifestOpen) return;
+			if (manifest.length) out.push("Manifest: " + manifest.join(", "));
+			else {
+				for (let i = 0; i < manifestBuffered.length; i++) out.push(manifestBuffered[i]);
+			}
+			clearManifest();
+		}
+
+		if (!body) return out;
+		if (body.indexOf("[CrashSessionMarker]") !== -1) return out;
+
+		if (BOOT_HOST_HEADERS[body]) {
+			finishManifest();
+			if (mode === "hw") buffered.push(raw);
+			else {
+				mode = "hw";
+				header = body;
+				buffered = [raw];
+			}
+			header = body;
+			return out;
+		}
+
+		const field = body.match(/^(Name|OS|Model|Cores|Memory|API|SM|Collects):\s*(.*)$/);
+		if (mode === "hw" && field) {
+			buffered.push(raw);
+			const value = field[2].replace(/\s+/g, " ").trim();
+			if (header === "System" && field[1] === "OS") hw.os = value;
+			if (header === "CPU" && field[1] === "Model") hw.cpu = value;
+			if (header === "CPU" && field[1] === "Cores") hw.cores = value;
+			if (header === "CPU" && field[1] === "Memory") hw.ram = value;
+			if (header === "GPU" && field[1] === "Model") hw.gpu = value;
+			return out;
+		}
+
+		if (mode === "hw") finishHost();
+
+		if (body === "[Bootstrap] Loading Game Manifest" || body === "Manifest Metadata Loaded") {
+			manifestOpen = true;
+			manifestBuffered.push(raw);
+			return out;
+		}
+
+		const count = body.match(/^(\d+)\s+(pooled strings|prefab properties|effect categories|entity names)$/);
+		if (manifestOpen && count) {
+			manifest.push(count[1] + " " + count[2]);
+			manifestBuffered.push(raw);
+			return out;
+		}
+
+		const done = body.match(/^\[Bootstrap\] Loading Game Manifest done in (.+)$/);
+		if (done) {
+			const counts = manifest.join(", ");
+			clearManifest();
+			out.push("Manifest: " + (counts ? counts + " in " : "") + done[1]);
+			return out;
+		}
+
+		if (manifestOpen) finishManifest();
+		out.push(raw);
+		return out;
+	};
+}
+
 // terminate() on a socket that is still connecting emits "error". With no
 // listener, Node treats that as an unhandled error and exits 1.
 function closeSocketQuietly(socket) {
@@ -384,6 +516,7 @@ module.exports = {
 	carbonRestartRequested,
 	carbonRelaunchDecision,
 	closeSocketQuietly,
+	createBootLineCondenser,
 	createGameOutputHandler,
 	createRconCommandTracker,
 	isUnsolicitedRconBroadcast,

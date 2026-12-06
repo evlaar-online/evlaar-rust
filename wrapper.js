@@ -19,7 +19,8 @@ const {
 	ensureDedicatedExecutables,
 	carbonRestartRequested,
 	carbonRelaunchDecision,
-	closeSocketQuietly
+	closeSocketQuietly,
+	createBootLineCondenser
 } = require("./wrapper-helpers");
 
 // Every line that reaches the wrapper gets one YYYY-MM-DD HH:MM:SS prefix.
@@ -112,22 +113,32 @@ startupCmd = retargetedLog.startup;
 const unityLogPath = expandLogFilePath(retargetedLog.unityLogPath, (format) => formatPosixDate(format, new Date()));
 
 const seenPercentage = {};
+const condenseBootLines = createBootLineCondenser();
+
+function keepConsoleLine(str) {
+	if (!str) return false;
+	if (str.startsWith("Fallback handler could not load library")) return false;
+	if (str.includes("Filename:")) return false;
+	if (str.includes("ERROR: Shader ")) return false;
+	if (str.includes("WARNING: Shader ")) return false;
+	if (str.startsWith("Loading Prefab Bundle ")) {
+		const percentage = str.substr("Loading Prefab Bundle ".length);
+		if (seenPercentage[percentage]) return false;
+		seenPercentage[percentage] = true;
+	}
+	return true;
+}
 
 function filterLine(line) {
-    const str = String(line).replace(/\r/g, "");
-    if (!str) return null;
-    if(str.startsWith("Fallback handler could not load library")) return null; // Remove fallback
-    if(str.includes("Filename:")) return null; //Remove bindings.h
-	if(str.includes("ERROR: Shader ")) return null; //Remove shader errors
-	if(str.includes("WARNING: Shader ")) return null; //Remove shader errors
-    if (str.startsWith("Loading Prefab Bundle ")) { // Rust seems to spam the same percentage, so filter out any duplicates.
-        const percentage = str.substr("Loading Prefab Bundle ".length);
-        if (seenPercentage[percentage]) return null;
-
-        seenPercentage[percentage] = true;
-    }
-
-    return str;
+	const str = String(line).replace(/\r/g, "");
+	if (!str) return null;
+	const lines = condenseBootLines(str);
+	const kept = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (keepConsoleLine(lines[i])) kept.push(lines[i]);
+	}
+	if (!kept.length) return null;
+	return kept.join("\n");
 }
 
 const { spawn } = require("child_process");
