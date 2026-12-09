@@ -11,7 +11,7 @@ function createGameOutputHandler(write, filterLine, getLogStream) {
 		const logStream = getLogStream && getLogStream();
 		if (logStream) logStream.write(data);
 
-		pending += data.toString();
+		pending += data.toString().replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 		let newline = pending.indexOf("\n");
 		while (newline !== -1) {
 			const line = pending.slice(0, newline);

@@ -46,6 +46,12 @@ childOutput(Buffer.from("Finalizing "));
 childOutput(Buffer.from("World\n"));
 assert.strictEqual(output.at(-1), "Finalizing World");
 
+childOutput(Buffer.from("App Public IP set to: 185.83.154.138\rLoaded\n"));
+assert.deepStrictEqual(output.slice(-2), [
+	"App Public IP set to: 185.83.154.138",
+	"Loaded"
+]);
+
 // Broadcast RCON frames (-1, 0, non-numeric) are parsed but emit zero lines.
 let nowMs = 1000;
 const tracker = createRconCommandTracker({

@@ -441,7 +441,15 @@ assert.match(preload, /installCarbonArchive/);
 assert.doesNotMatch(preload, /libdoorstop/);
 assert.match(preload, /splash_screen\.js/);
 assert.match(preload, /end_screen\.js/);
+assert.match(preload, /installCarriageReturnCommitter/);
 assert.match(preload, /splash\(\) \{\}/);
+const commitLines = engine.createCarriageReturnCommitter();
+assert.strictEqual(
+	commitLines("Manifest Metadata Loaded\r") + commitLines("App Public IP set to: 185.83.154.138\n"),
+	"Manifest Metadata Loaded\r\nApp Public IP set to: 185.83.154.138\r\n"
+);
+const commitBreaks = engine.createCarriageReturnCommitter();
+assert.strictEqual(commitBreaks("Setting APP_PUBLIC_IP to: 185.83.154.138\r\n"), "Setting APP_PUBLIC_IP to: 185.83.154.138\r\n");
 assert.match(preload, /endScreen\(\) \{\}/);
 assert.strictEqual(spawnSync(process.execPath, ["--check", "engine.js"]).status, 0);
 assert.strictEqual(spawnSync(process.execPath, ["--check", "engine-preload.js"]).status, 0);

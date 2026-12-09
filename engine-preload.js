@@ -7,6 +7,8 @@ const Module = require("module");
 const fs = require("fs");
 const path = require("path");
 const engine = require("/engine.js");
+engine.installCarriageReturnCommitter(process.stdout);
+engine.installCarriageReturnCommitter(process.stderr);
 
 const frameworkPath = "/js/helpers/framework.js";
 const oxidePath = "/js/sections/update_oxide.js";

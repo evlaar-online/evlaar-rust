@@ -316,6 +316,49 @@ function startupForExpansion(startup) {
 	);
 }
 
+// A carriage return redraws the current row. The panel keeps the tail of the
+// longer row, so a shorter line leaves the end of the previous word ("oaded").
+// Commit that row first so the whole word stays on its own line.
+function createCarriageReturnCommitter() {
+	let atStart = true;
+	return function commitCarriageReturns(chunk) {
+		const text = String(chunk == null ? "" : chunk);
+		let out = "";
+		for (let i = 0; i < text.length; i++) {
+			const ch = text[i];
+			if (ch === "\r") {
+				if (text[i + 1] === "\n") i++;
+				if (!atStart) out += "\r\n";
+				atStart = true;
+				continue;
+			}
+			if (ch === "\n") {
+				out += "\r\n";
+				atStart = true;
+				continue;
+			}
+			out += ch;
+			atStart = false;
+		}
+		return out;
+	};
+}
+
+function installCarriageReturnCommitter(stream) {
+	if (!stream || typeof stream.write !== "function" || stream.__carriageReturnCommitter) return;
+	const commit = createCarriageReturnCommitter();
+	const write = stream.write.bind(stream);
+	stream.write = function (chunk, encoding, callback) {
+		if (typeof encoding === "function") {
+			callback = encoding;
+			encoding = undefined;
+		}
+		const text = Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+		return write(commit(text), encoding, callback);
+	};
+	stream.__carriageReturnCommitter = true;
+}
+
 function createLineSplitter(onLine) {
 	let rest = "";
 	function drain() {
@@ -430,5 +473,7 @@ module.exports = {
 	createDownloadConsole,
 	DOWNLOAD_REDRAW,
 	startupForExpansion,
-	createLineSplitter
+	createLineSplitter,
+	createCarriageReturnCommitter,
+	installCarriageReturnCommitter
 };
