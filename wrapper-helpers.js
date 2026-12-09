@@ -328,11 +328,14 @@ function createTimestampedLogWriter(options) {
 const DEDICATED_EXECUTABLES = [
 	"RustDedicated",
 	"runds.sh",
-	"bin/linux-x64/RustDedicated"
+	"bin/linux-x64/RustDedicated",
+	"bin/linux-x64/ferrite-mapgen",
+	"bin/linux-x64/ferrite-cli"
 ];
 
-// Steam updates, especially DepotDownloader, save the dedicated binary without
-// the execute bit. The next start then exits 126 with "Permission denied".
+// Steam updates, especially DepotDownloader, save these without the execute bit.
+// RustDedicated then exits 126. Ferrite exits when it cannot start ferrite-mapgen.
+// Call this after the Steam download returns, and again immediately before launch.
 function ensureDedicatedExecutables(fsImpl, names) {
 	const files = names || DEDICATED_EXECUTABLES;
 	const changed = [];

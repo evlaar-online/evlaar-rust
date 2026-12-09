@@ -329,7 +329,13 @@ assert.deepStrictEqual(ensureDedicatedExecutables({
 	accessSync() {},
 	chmodSync(file) { if (file === "RustDedicated") throw new Error("eperm"); }
 }, ["RustDedicated", "runds.sh"]), ["runds.sh"]);
-assert.deepStrictEqual(DEDICATED_EXECUTABLES, ["RustDedicated", "runds.sh", "bin/linux-x64/RustDedicated"]);
+assert.deepStrictEqual(DEDICATED_EXECUTABLES, [
+	"RustDedicated",
+	"runds.sh",
+	"bin/linux-x64/RustDedicated",
+	"bin/linux-x64/ferrite-mapgen",
+	"bin/linux-x64/ferrite-cli"
+]);
 
 const carbonQuit = "[e] Quitting so the server starts again with Carbon (-carbon.noquit to carry on without it).";
 assert.strictEqual(carbonRestartRequested(carbonQuit), true);
@@ -449,7 +455,7 @@ assert.match(wrapper, /createGameOutputHandler\(\(line\) => \{\n\t\tobserveGameL
 assert.match(wrapper, /console\.log\(block\);/);
 assert.match(wrapper, /retargetUnityLogfile\(startupCmd\)/);
 assert.match(wrapper, /followUnityLog\(unityLogPath\)/);
-assert.match(wrapper, /ensureDedicatedExecutables\(fs\)/);
+assert.match(wrapper, /function startGame\(\) \{\n\tensureDedicatedExecutables\(fs\);/);
 assert.match(wrapper, /closeSocketQuietly\(socket\)/);
 assert.match(wrapper, /createBootLineCondenser\(/);
 assert.match(wrapper, /if \(!line \|\| hasLogTimestamp\(line\)\) continue;/);
@@ -478,6 +484,8 @@ assert.strictEqual(gameEngine.default_value, "unity");
 assert.match(gameEngine.rules, /^required\|in:unity,ferrite$/);
 assert.doesNotMatch(gameEngine.rules, /regex:/);
 assert.match(egg.scripts.installation.script, /new-engine/);
+assert.match(egg.scripts.installation.script, /chmod 755 \/mnt\/server\/bin\/linux-x64\/ferrite-mapgen/);
+assert.match(egg.scripts.installation.script, /chmod 755 \/mnt\/server\/bin\/linux-x64\/ferrite-cli/);
 assert.doesNotMatch(egg.startup, /LOG_FILE/);
 assert.doesNotMatch(egg.startup, /-logfile \/dev\/null/);
 const portDefault = (name) => egg.variables.find((variable) => variable.env_variable === name).default_value;

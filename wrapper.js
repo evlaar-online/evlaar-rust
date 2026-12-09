@@ -231,7 +231,6 @@ function followUnityLog(logPath) {
 }
 
 followUnityLog(unityLogPath);
-ensureDedicatedExecutables(fs);
 
 let gameProcess = null;
 const carbonRestart = { requested: false, relaunches: 0 };
@@ -252,6 +251,7 @@ function observeGameLine(line) {
 // Stdout supplies the player log. Stderr is a separate source so an identical
 // Unity/Carbon line on both streams is kept once, while a stderr-only error still prints.
 function startGame() {
+	ensureDedicatedExecutables(fs);
 	gameProcess = spawn(spawnCmd, spawnArgs, {
 		stdio: ['ignore', 'pipe', 'pipe'],
 		env: process.env

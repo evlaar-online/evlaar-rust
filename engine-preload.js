@@ -122,6 +122,17 @@ function isDownloadCommand(cmd) {
 	return /(?:^|\/)(?:DepotDownloader|steamcmd(?:\.sh)?)$/i.test(String(cmd || ""));
 }
 
+// Steam replaces these files without the execute bit. Restore it as soon as
+// that download exits, before Oxide or Carbon extract anything over them.
+function restoreGameExecutables() {
+	const { ensureDedicatedExecutables } = require("/wrapper-helpers.js");
+	const changed = ensureDedicatedExecutables(fs);
+	const ferrite = changed.filter((file) => /ferrite-(?:mapgen|cli)$/.test(file));
+	if (ferrite.length) {
+		console.log("Restored execute permission after the Steam download: " + ferrite.join(", "));
+	}
+}
+
 function spawnStreaming(cmd, args, opts) {
 	args = args || [];
 	opts = opts || {};
@@ -155,7 +166,10 @@ function spawnStreaming(cmd, args, opts) {
 			stderr.end();
 			downloadConsole.end();
 			if (err) reject(err);
-			else if (code === 0) resolve({ code });
+			else if (code === 0) {
+				restoreGameExecutables();
+				resolve({ code });
+			}
 			else reject(new Error(cmd + " exited with code " + code + (signal ? " (signal " + signal + ")" : "")));
 		};
 		child.stdout.on("data", (buf) => stdout.push(buf.toString("utf8")));
