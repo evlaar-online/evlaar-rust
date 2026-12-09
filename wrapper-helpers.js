@@ -1,26 +1,130 @@
 "use strict";
 
+const { StringDecoder } = require("string_decoder");
+
 const DEFAULT_RCON_TTL_MS = 30000;
 const DEFAULT_MAX_PENDING_COMMANDS = 256;
 const MAX_RCON_IDENTIFIER = 0x7fffffff;
+const DEFAULT_QUIT_TIMEOUT_MS = 120000;
 
-function createGameOutputHandler(write, filterLine, getLogStream) {
+// Splits a byte stream into lines; a carriage return also ends a line. A UTF-8
+// character split across two chunks is held back by the decoder instead of
+// turning into U+FFFD.
+function createByteLineSplitter(onLine) {
+	const decoder = new StringDecoder("utf8");
 	let pending = "";
 
-	return function onGameOutput(data) {
-		const logStream = getLogStream && getLogStream();
-		if (logStream) logStream.write(data);
-
-		pending += data.toString().replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+	function drain() {
 		let newline = pending.indexOf("\n");
 		while (newline !== -1) {
 			const line = pending.slice(0, newline);
 			pending = pending.slice(newline + 1);
-			const filtered = filterLine(line);
-			if (filtered != null) write(filtered);
+			onLine(line);
 			newline = pending.indexOf("\n");
 		}
+	}
+
+	function append(text) {
+		// A trailing \r may be the first half of \r\n; wait for the next chunk.
+		pending += text;
+		const holdCr = pending.endsWith("\r");
+		let body = holdCr ? pending.slice(0, -1) : pending;
+		body = body.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+		pending = holdCr ? body + "\r" : body;
+		drain();
+	}
+
+	return {
+		push(data) {
+			append(Buffer.isBuffer(data) ? decoder.write(data) : String(data));
+		},
+		// Emits a final line that has no trailing newline.
+		flush() {
+			append(decoder.end());
+			if (pending.endsWith("\r")) pending = pending.slice(0, -1) + "\n";
+			drain();
+			if (pending) {
+				const line = pending;
+				pending = "";
+				onLine(line);
+			}
+		}
 	};
+}
+
+function createGameOutputHandler(write, filterLine, getLogStream) {
+	const splitter = createByteLineSplitter((line) => {
+		const filtered = filterLine(line);
+		if (filtered != null) write(filtered);
+	});
+
+	function onGameOutput(data) {
+		const logStream = getLogStream && getLogStream();
+		if (logStream) logStream.write(data);
+		splitter.push(data);
+	}
+	onGameOutput.flush = splitter.flush;
+	return onGameOutput;
+}
+
+// Unity prints "(Filename: ./Runtime/... Line: 39)" after every Debug.Log call.
+const UNITY_FILENAME_TRAILER = /^\(Filename: .*Line: -?\d+\)$/;
+
+function isUnityFilenameTrailer(line) {
+	return UNITY_FILENAME_TRAILER.test(String(line == null ? "" : line).trim());
+}
+
+// Turns a container stop signal into a saved shutdown. The first signal sends
+// "quit" over RCON so Rust saves; without RCON, or if Rust has not exited by
+// the timeout, the game gets SIGTERM. A second signal escalates to SIGKILL.
+function createStopController(options) {
+	const sendQuit = options.sendQuit;
+	const kill = options.kill;
+	const write = typeof options.write === "function" ? options.write : () => {};
+	const isExited = typeof options.isExited === "function" ? options.isExited : () => false;
+	const setTimer = options.setTimer || setTimeout;
+	const clearTimer = options.clearTimer || clearTimeout;
+	const timeoutMs = typeof options.timeoutMs === "number" && options.timeoutMs > 0
+		? options.timeoutMs
+		: DEFAULT_QUIT_TIMEOUT_MS;
+
+	let stage = 0;
+	let timer = null;
+
+	function cancel() {
+		if (timer) {
+			clearTimer(timer);
+			timer = null;
+		}
+	}
+
+	function request(reason) {
+		if (isExited()) return;
+		stage++;
+		if (stage === 1) {
+			let sent = false;
+			try { sent = Boolean(sendQuit()); } catch (e) { sent = false; }
+			if (sent) {
+				write(`Received ${reason}; saving and stopping Rust...`);
+				timer = setTimer(() => {
+					timer = null;
+					if (isExited()) return;
+					write("Rust did not stop after quit; sending SIGTERM.");
+					kill("SIGTERM");
+				}, timeoutMs);
+				if (timer && timer.unref) timer.unref();
+			} else {
+				write(`Received ${reason}; RCON is not connected, sending SIGTERM to Rust.`);
+				kill("SIGTERM");
+			}
+			return;
+		}
+		cancel();
+		write(`Received ${reason} again; killing Rust.`);
+		kill("SIGKILL");
+	}
+
+	return { request, cancel, isStopping: () => stage > 0 };
 }
 
 function createRconCommandTracker(options = {}) {
@@ -314,7 +418,7 @@ function expandLogFilePath(raw, formatDate) {
 	return value.replace(/\$\(date \+([^)\r\n]+)\)/g, (_, format) => formatDate(format));
 }
 
-// Prefixes each log line once. Lines that already start with YYYY-MM-DD HH:MM:SS are unchanged.
+// Prefixes each log line once with DD-MM-YYYY HH:MM:SS. Lines that already carry a stamp are unchanged.
 function createTimestampedLogWriter(options) {
 	const now = typeof options.now === "function" ? options.now : () => new Date();
 	const writeLine = options.writeLine;
@@ -520,7 +624,10 @@ module.exports = {
 	carbonRelaunchDecision,
 	closeSocketQuietly,
 	createBootLineCondenser,
+	createByteLineSplitter,
 	createGameOutputHandler,
+	createStopController,
+	isUnityFilenameTrailer,
 	createRconCommandTracker,
 	isUnsolicitedRconBroadcast,
 	createRconMessageHandler,

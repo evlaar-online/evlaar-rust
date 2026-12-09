@@ -13,7 +13,7 @@ const OXIDE_LINUX = {
 };
 
 // Carbon publishes Ferrite on the moving edge_3.0_build tag. Debug is the full
-// build and Minimal is the smaller one. Unity Carbon stays in update_carbon.js.
+// build and Minimal is the smaller one. Unity Carbon builds are in entrypoint-lib.js.
 // Ferrite loads HarmonyMods/Carbon.Ferrite.dll itself, with no Doorstop preload.
 const CARBON_FERRITE = {
 	debug: "https://github.com/CarbonCommunity/Carbon/releases/download/edge_3.0_build/Carbon.Linux.Debug.Ferrite.tar.gz",
@@ -190,57 +190,6 @@ function ferriteExtensionPlan(env) {
 	return { directory: FERRITE_OXIDE_DIR, files };
 }
 
-function createFrameworkFacade(upstream) {
-	return {
-		...upstream,
-		getServerBranch() {
-			if (normalizeEngine(process.env.ENGINE) === "ferrite") return FERRITE_BRANCH;
-			return upstream.getServerBranch();
-		},
-		applyFrameworkEnv() {
-			const original = lc(process.env.FRAMEWORK);
-			const minimal = original.startsWith("carbon") && original.includes("minimal");
-			process.env.ENGINE = normalizeEngine(process.env.ENGINE);
-			if (original.startsWith("oxide")) process.env.FRAMEWORK = "oxide";
-			else if (original === "vanilla") process.env.FRAMEWORK = "vanilla";
-			else if (original.startsWith("carbon")) process.env.FRAMEWORK = "carbon";
-
-			upstream.applyFrameworkEnv();
-
-			if (process.env.ENGINE === "ferrite") {
-				process.env.RUST_BRANCH = FERRITE_BRANCH;
-				const platform = upstream.normalizePlatform(process.env.FRAMEWORK);
-				if (platform === "oxide") {
-					process.env.FRAMEWORK = FERRITE_FRAMEWORK;
-				} else if (platform === "carbon") {
-					process.env.FRAMEWORK = minimal ? "carbon-minimal" : "carbon";
-				}
-			} else if (minimal) {
-				const fw = String(process.env.FRAMEWORK || "");
-				if (fw.startsWith("carbon") && !fw.includes("minimal")) {
-					process.env.FRAMEWORK = fw === "carbon" ? "carbon-minimal" : fw + "-minimal";
-				}
-			}
-
-			const root = moddingRootFor(process.env.FRAMEWORK);
-			if (root) process.env.MODDING_ROOT = root;
-		},
-		validateFrameworkVersion() {
-			if (normalizeEngine(process.env.ENGINE) !== "ferrite") {
-				return upstream.validateFrameworkVersion();
-			}
-			const platform = upstream.normalizePlatform(process.env.FRAMEWORK);
-			if (platform !== "oxide" && platform !== "vanilla" && platform !== "carbon") {
-				return {
-					ok: false,
-					message: "Modding Framework '" + (process.env.FRAMEWORK || "") + "' is not supported on Ferrite. Choose Oxide, Carbon, or Vanilla."
-				};
-			}
-			return { ok: true };
-		}
-	};
-}
-
 // Wings only forwards a console line after a newline, and the panel prints each
 // line with xterm writeln. A carriage-return spinner never reaches the screen.
 // The next progress line moves the cursor up and erases the previous one, so
@@ -305,7 +254,7 @@ function createDownloadConsole(write) {
 	};
 }
 
-// The image expands STARTUP with `eval echo "$STARTUP"`. A leading
+// entrypoint.js expands STARTUP with `eval echo "$STARTUP"`. A leading
 // `( chmod ... );` is parsed as shell syntax, the pipeline still exits 0,
 // and wrapper.js is left with an empty command. The wrapper marks
 // RustDedicated executable after DepotDownloader, so drop that guard here.
@@ -466,7 +415,6 @@ module.exports = {
 	describeInstalledVersions,
 	ferriteExtensionPlan,
 	removeDisabledExtensions,
-	createFrameworkFacade,
 	installOxideZip,
 	installCarbonArchive,
 	classifyDownloadLine,

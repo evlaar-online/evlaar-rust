@@ -31,7 +31,7 @@ function extractMarked(script, name) {
 	return script.slice(start, end);
 }
 
-const eggs = fs.readdirSync(".").filter((name) => name.startsWith("evlaar-rust") && name.endsWith(".json"));
+const eggs = fs.readdirSync("eggs").filter((name) => name.endsWith(".json")).map((name) => path.join("eggs", name));
 assert.ok(eggs.length > 0);
 
 const cases = [
@@ -173,92 +173,6 @@ assert.deepStrictEqual(carbonCalls, [
 	["root"]
 ]);
 
-function fakeUpstream() {
-	return {
-		normalizePlatform(value) {
-			const name = String(value || "").trim().toLowerCase();
-			if (name.startsWith("carbon")) return "carbon";
-			if (name.startsWith("oxide")) return "oxide";
-			if (name === "vanilla" || name === "") return "vanilla";
-			return name;
-		},
-		getServerBranch() { return "public"; },
-		applyFrameworkEnv() {
-			const framework = String(process.env.FRAMEWORK || "").toLowerCase();
-			const version = String(process.env.VERSION || "").toLowerCase();
-			if (version) {
-				if (framework.startsWith("oxide")) {
-					process.env.FRAMEWORK = version === "staging" ? "oxide-staging" : "oxide";
-				} else if (framework.startsWith("carbon")) {
-					process.env.FRAMEWORK = version === "staging" ? "carbon-staging" : "carbon";
-				}
-				else process.env.FRAMEWORK = "vanilla";
-			}
-			process.env.RUST_BRANCH = "public";
-		},
-		validateFrameworkVersion() {
-			return { ok: false, message: "upstream rejected" };
-		}
-	};
-}
-
-const saved = {
-	ENGINE: process.env.ENGINE,
-	FRAMEWORK: process.env.FRAMEWORK,
-	VERSION: process.env.VERSION,
-	RUST_BRANCH: process.env.RUST_BRANCH,
-	MODDING_ROOT: process.env.MODDING_ROOT
-};
-function restoreEnv() {
-	for (const key of Object.keys(saved)) {
-		if (saved[key] === undefined) delete process.env[key];
-		else process.env[key] = saved[key];
-	}
-}
-
-const facade = engine.createFrameworkFacade(fakeUpstream());
-process.env.ENGINE = "ferrite";
-process.env.FRAMEWORK = "Oxide";
-process.env.VERSION = "staging";
-facade.applyFrameworkEnv();
-assert.strictEqual(process.env.ENGINE, "ferrite");
-assert.strictEqual(process.env.FRAMEWORK, "oxide-ferrite");
-assert.strictEqual(process.env.MODDING_ROOT, "oxide");
-assert.strictEqual(process.env.RUST_BRANCH, "new-engine");
-assert.strictEqual(facade.getServerBranch(), "new-engine");
-assert.strictEqual(facade.validateFrameworkVersion().ok, true);
-
-process.env.FRAMEWORK = "Carbon-Minimal";
-process.env.VERSION = "public";
-facade.applyFrameworkEnv();
-assert.strictEqual(process.env.FRAMEWORK, "carbon-minimal");
-assert.strictEqual(process.env.MODDING_ROOT, "carbon");
-assert.strictEqual(process.env.RUST_BRANCH, "new-engine");
-assert.strictEqual(facade.validateFrameworkVersion().ok, true);
-
-process.env.FRAMEWORK = "carbon";
-process.env.VERSION = "staging";
-facade.applyFrameworkEnv();
-assert.strictEqual(process.env.FRAMEWORK, "carbon");
-assert.strictEqual(process.env.RUST_BRANCH, "new-engine");
-assert.strictEqual(facade.validateFrameworkVersion().ok, true);
-
-process.env.ENGINE = "Unity";
-process.env.FRAMEWORK = "OXIDE";
-process.env.VERSION = "public";
-facade.applyFrameworkEnv();
-assert.strictEqual(process.env.ENGINE, "unity");
-assert.strictEqual(process.env.FRAMEWORK, "oxide");
-assert.strictEqual(process.env.MODDING_ROOT, "oxide");
-assert.strictEqual(facade.getServerBranch(), "public");
-
-process.env.FRAMEWORK = "Carbon-Minimal";
-process.env.VERSION = "Staging";
-facade.applyFrameworkEnv();
-assert.strictEqual(process.env.FRAMEWORK, "carbon-staging-minimal");
-assert.strictEqual(process.env.MODDING_ROOT, "carbon");
-assert.deepStrictEqual(facade.validateFrameworkVersion(), { ok: false, message: "upstream rejected" });
-restoreEnv();
 
 function expandStartup(startup, env) {
 	const result = bash('eval echo "$STARTUP" | sed -e \'s/{{/${/g\' -e \'s/}}/}/g\'', {
@@ -412,38 +326,20 @@ assert.strictEqual(engine.classifyDownloadLine("Total downloaded: 10 bytes").tex
 assert.strictEqual(engine.classifyDownloadLine("Validating /a"), null);
 
 const dockerfile = fs.readFileSync("./Dockerfile", "utf8");
-assert.match(dockerfile, /debian:trixie-slim/);
-assert.match(dockerfile, /COPY --from=egg \/entrypoint\.js \/entrypoint\.js/);
-assert.match(dockerfile, /COPY --from=egg \/js \/js/);
-assert.match(dockerfile, /COPY engine\.js \/engine\.js/);
-assert.match(dockerfile, /CMD \["node", "\/engine-preload\.js"\]/);
-const preload = fs.readFileSync("./engine-preload.js", "utf8");
-assert.match(preload, /require\("\/entrypoint\.js"\)/);
-assert.match(preload, /frameworkPath/);
-assert.match(preload, /oxidePath/);
-assert.match(preload, /extensionPath/);
-assert.match(preload, /removeDisabledExtensions/);
-assert.match(preload, /procPath/);
-assert.match(preload, /createDownloadConsole/);
-assert.match(preload, /startupPath/);
-assert.match(preload, /startupForExpansion/);
+assert.match(dockerfile, /^FROM debian:trixie-slim$/m);
+assert.doesNotMatch(dockerfile, /COPY --from=egg/);
+assert.match(dockerfile, /COPY entrypoint\.js entrypoint-lib\.js engine\.js wrapper\.js wrapper-helpers\.js \//);
+assert.match(dockerfile, /CMD \["node", "\/entrypoint\.js"\]/);
+const entry = fs.readFileSync("./entrypoint.js", "utf8");
+assert.match(entry, /engine\.startupForExpansion\(process\.env\.STARTUP\)/);
+assert.match(entry, /engine\.createDownloadConsole/);
+assert.match(entry, /restoreGameExecutables\(\)/);
+assert.match(entry, /engine\.removeDisabledExtensions/);
+assert.match(entry, /engine\.describeInstalledVersions/);
+assert.match(entry, /engine\.installCarriageReturnCommitter\(process\.stdout\)/);
 const guarded = "( chmod 755 RustDedicated bin/linux-x64/RustDedicated 2>/dev/null || true ); ./RustDedicated -batchmode";
 assert.strictEqual(engine.startupForExpansion(guarded), "./RustDedicated -batchmode");
 assert.match(expandStartup(engine.startupForExpansion(guarded), { FRAMEWORK: "oxide" }), /^\.\/RustDedicated /);
-assert.match(preload, /downloadConsole\.tick/);
-assert.match(preload, /isDownloadCommand/);
-assert.match(preload, /restoreGameExecutables\(\)/);
-assert.match(preload, /installOxideZip/);
-assert.match(preload, /Downloading and overwriting the installed files/);
-assert.match(preload, /Overwrote Ferrite Oxide/);
-assert.match(preload, /describeInstalledVersions/);
-assert.match(preload, /carbonPath/);
-assert.match(preload, /installCarbonArchive/);
-assert.doesNotMatch(preload, /libdoorstop/);
-assert.match(preload, /splash_screen\.js/);
-assert.match(preload, /end_screen\.js/);
-assert.match(preload, /installCarriageReturnCommitter/);
-assert.match(preload, /splash\(\) \{\}/);
 const commitLines = engine.createCarriageReturnCommitter();
 assert.strictEqual(
 	commitLines("Manifest Metadata Loaded\r") + commitLines("App Public IP set to: 185.83.154.138\n"),
@@ -451,9 +347,8 @@ assert.strictEqual(
 );
 const commitBreaks = engine.createCarriageReturnCommitter();
 assert.strictEqual(commitBreaks("Setting APP_PUBLIC_IP to: 185.83.154.138\r\n"), "Setting APP_PUBLIC_IP to: 185.83.154.138\r\n");
-assert.match(preload, /endScreen\(\) \{\}/);
 assert.strictEqual(spawnSync(process.execPath, ["--check", "engine.js"]).status, 0);
-assert.strictEqual(spawnSync(process.execPath, ["--check", "engine-preload.js"]).status, 0);
+assert.strictEqual(spawnSync(process.execPath, ["--check", "entrypoint.js"]).status, 0);
 assert.strictEqual(spawnSync(process.execPath, ["--check", path.resolve("wrapper.js")]).status, 0);
 
 console.log("engine tests passed");

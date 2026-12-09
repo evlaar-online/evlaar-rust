@@ -21,6 +21,8 @@ const {
 	carbonRelaunchDecision,
 	closeSocketQuietly,
 	createBootLineCondenser,
+	createStopController,
+	isUnityFilenameTrailer,
 	DEDICATED_EXECUTABLES
 } = require("./wrapper-helpers");
 
@@ -435,13 +437,74 @@ assert.deepStrictEqual(reloadLines, [
 	"rcon:players : 0 (200 max)"
 ]);
 
+// A UTF-8 character split across chunks is decoded whole, \r\n split across
+// chunks is one break, and a final unterminated line is emitted on flush.
+{
+	const lines = [];
+	const handler = createGameOutputHandler((text) => lines.push(text), (line) => line, () => null);
+	const bytes = Buffer.from("Player Zoë 🐺 joined\r\nlast line", "utf8");
+	const cut = bytes.indexOf(Buffer.from("🐺", "utf8")) + 2;
+	handler(bytes.subarray(0, cut));
+	handler(bytes.subarray(cut, bytes.indexOf(0x0a)));
+	handler(bytes.subarray(bytes.indexOf(0x0a)));
+	assert.deepStrictEqual(lines, ["Player Zoë 🐺 joined"]);
+	handler.flush();
+	assert.deepStrictEqual(lines, ["Player Zoë 🐺 joined", "last line"]);
+}
+assert.strictEqual(isUnityFilenameTrailer("(Filename: ./Runtime/Export/Debug/Debug.bindings.h Line: 35)"), true);
+assert.strictEqual(isUnityFilenameTrailer(" (Filename:  Line: 0)"), true);
+assert.strictEqual(isUnityFilenameTrailer("[Chat] Bob: what Filename: is it?"), false);
+
+// Stop signals: quit over RCON first, SIGTERM on timeout or without RCON, SIGKILL on a second signal.
+{
+	const events = [];
+	const timers = [];
+	let gameExited = false;
+	const stop = createStopController({
+		sendQuit: () => { events.push("quit"); return true; },
+		kill: (sig) => events.push(sig),
+		isExited: () => gameExited,
+		timeoutMs: 1000,
+		setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
+		clearTimer: () => {}
+	});
+	assert.strictEqual(stop.isStopping(), false);
+	stop.request("SIGTERM");
+	assert.strictEqual(stop.isStopping(), true);
+	assert.deepStrictEqual(events, ["quit"]);
+	assert.strictEqual(timers[0].ms, 1000);
+	timers[0].fn();
+	assert.deepStrictEqual(events, ["quit", "SIGTERM"]);
+	stop.request("SIGTERM");
+	assert.deepStrictEqual(events, ["quit", "SIGTERM", "SIGKILL"]);
+	gameExited = true;
+	stop.request("SIGTERM");
+	assert.strictEqual(events.length, 3);
+}
+{
+	const events = [];
+	const stop = createStopController({
+		sendQuit: () => false,
+		kill: (sig) => events.push(sig),
+		setTimer: () => assert.fail("no timer without RCON")
+	});
+	stop.request("SIGINT");
+	assert.deepStrictEqual(events, ["SIGTERM"]);
+}
+
 // Static integration guardrails for the wrapper's actual child, stdin, and RCON paths.
-const wrapper = fs.readFileSync(require.resolve("./wrapper"), "utf8");
+const wrapper = fs.readFileSync(require.resolve("./wrapper"), "utf8").replace(/\r\n/g, "\n");
 assert.match(wrapper, /stdio:\s*\[['"]ignore['"],\s*['"]pipe['"],\s*['"]pipe['"]\]/);
-assert.strictEqual(
-	(wrapper.match(/gameProcess\.(?:stdout|stderr)\.on\("data", createGameOutputHandler\(/g) || []).length,
-	2
-);
+assert.strictEqual((wrapper.match(/= createGameOutputHandler\(\(line\) => \{/g) || []).length, 2);
+assert.match(wrapper, /child\.stdout\.on\("data", onGameStdout\)/);
+assert.match(wrapper, /child\.stderr\.on\("data", onGameStderr\)/);
+assert.match(wrapper, /child\.stdout\.on\("end", onGameStdout\.flush\)/);
+assert.match(wrapper, /child\.stderr\.on\("end", onGameStderr\.flush\)/);
+assert.match(wrapper, /child\.on\("close", end\)/);
+assert.match(wrapper, /child\.on\("error",/);
+assert.match(wrapper, /process\.on\("SIGTERM", \(\) => stopController\.request\("SIGTERM"\)\)/);
+assert.match(wrapper, /!stopController\.isStopping\(\) && carbonRelaunchDecision\(/);
+assert.match(wrapper, /: "127\.0\.0\.1"/);
 assert.doesNotMatch(wrapper, /stdio:\s*["']inherit["']|\.pipe\(process\.(?:stdout|stderr)\)/);
 assert.doesNotMatch(wrapper, /json\.Message|panel\.rcon|appendFile\(["']latest\.log|writeFile\(["']latest\.log/);
 assert.match(wrapper, /createRconCommandTracker\(/);
@@ -458,31 +521,39 @@ assert.match(wrapper, /followUnityLog\(unityLogPath\)/);
 assert.match(wrapper, /function startGame\(\) \{\n\tensureDedicatedExecutables\(fs\);/);
 assert.match(wrapper, /closeSocketQuietly\(socket\)/);
 assert.match(wrapper, /createBootLineCondenser\(/);
-assert.match(wrapper, /if \(!line \|\| hasLogTimestamp\(line\)\) continue;/);
+assert.match(wrapper, /if \(!line \|\| hasLogTimestamp\(line\)\) return;/);
 
-const egg = JSON.parse(fs.readFileSync("./evlaar-rust-2.3.json", "utf8"));
-assert.strictEqual(egg.name, "Evlaar Rust 2.3");
+// Eggs: one per image, identical apart from name, image and update URL.
+const eggFile = (name) => JSON.parse(fs.readFileSync("./eggs/" + name, "utf8"));
+const egg = eggFile("evlaar-rust-2.4.json");
+const stagingEgg = eggFile("evlaar-rust-2.4-staging.json");
+assert.strictEqual(egg.name, "Evlaar Rust 2.4");
+assert.strictEqual(stagingEgg.name, "Evlaar Rust 2.4 (Staging)");
 assert.strictEqual(
 	egg.meta.update_url,
-	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/evlaar-rust-2.3.json"
+	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/eggs/evlaar-rust-2.4.json"
 );
-const previousEgg = JSON.parse(fs.readFileSync("./evlaar-rust-2.2.json", "utf8"));
-assert.strictEqual(previousEgg.name, "Evlaar Rust 2.2");
 assert.strictEqual(
-	previousEgg.meta.update_url,
-	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/evlaar-rust-2.2.json"
+	stagingEgg.meta.update_url,
+	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust-staging/main/eggs/evlaar-rust-2.4-staging.json"
 );
+assert.deepStrictEqual(Object.keys(egg.docker_images), ["ghcr.io/evlaar-online/evlaar-rust:production"]);
+assert.deepStrictEqual(Object.keys(stagingEgg.docker_images), ["ghcr.io/evlaar-online/evlaar-rust-staging:staging"]);
+{
+	const strip = (e) => ({ ...e, name: "", meta: { ...e.meta, update_url: "" }, docker_images: {} });
+	assert.deepStrictEqual(strip(stagingEgg), strip(egg));
+}
 assert.doesNotMatch(JSON.stringify(egg), /\bga\b/i);
-assert.deepStrictEqual(Object.keys(egg.docker_images), [
-	"ghcr.io/evlaar-online/evlaar-rust:production",
-	"ghcr.io/evlaar-online/evlaar-rust-staging:staging"
-]);
 assert.match(egg.startup, /tr '\[:upper:\]' '\[:lower:\]'/);
 assert.match(egg.startup, /^\.\/RustDedicated /);
 assert.doesNotMatch(egg.startup, /^\( chmod /);
 assert.doesNotMatch(egg.startup, /MODDING_ROOT/);
 assert.strictEqual(egg.variables.find((variable) => variable.env_variable === "MODDING_ROOT"), undefined);
 assert.match(egg.startup, /-logfile - /);
+// Startup conditions run before {{VAR}} is substituted, so they must test ${VAR}.
+assert.doesNotMatch(egg.startup, /\[ -[nz] "\{\{/);
+assert.match(egg.startup, /\+server\.level \\"\{\{LEVEL\}\}\\"/);
+assert.match(egg.startup, /\+server\.levelurl \\"\{\{MAP_URL\}\}\\"/);
 const hostname = egg.variables.find((variable) => variable.env_variable === "HOSTNAME");
 assert.strictEqual(hostname.rules, "required|string|max:100");
 const gameEngine = egg.variables.find((variable) => variable.env_variable === "ENGINE");
@@ -492,19 +563,25 @@ assert.doesNotMatch(gameEngine.rules, /regex:/);
 assert.match(egg.scripts.installation.script, /new-engine/);
 assert.match(egg.scripts.installation.script, /chmod 755 \/mnt\/server\/bin\/linux-x64\/ferrite-mapgen/);
 assert.match(egg.scripts.installation.script, /chmod 755 \/mnt\/server\/bin\/linux-x64\/ferrite-cli/);
+assert.doesNotMatch(egg.scripts.installation.script, /curl -sSL/);
 assert.doesNotMatch(egg.startup, /LOG_FILE/);
 assert.doesNotMatch(egg.startup, /-logfile \/dev\/null/);
 const portDefault = (name) => egg.variables.find((variable) => variable.env_variable === name).default_value;
 assert.strictEqual(portDefault("RCON_PORT"), "28016");
 assert.strictEqual(portDefault("QUERY_PORT"), "28017");
 assert.strictEqual(portDefault("APP_PORT"), "28082");
+assert.strictEqual(portDefault("SERVER_URL"), "");
 assert.doesNotMatch(JSON.stringify(egg), /"27017"/);
 const logFile = egg.variables.find((variable) => variable.env_variable === "LOG_FILE");
 assert.match(logFile.description, /panel console/);
 assert.match(logFile.description, /log file/);
 
 const workflow = fs.readFileSync("./.github/workflows/publish.yml", "utf8");
-assert.match(workflow, /evlaar-rust:production/);
+assert.match(workflow, /\/evlaar-rust"; channel="production"/);
+assert.match(workflow, /\/evlaar-rust-staging"; channel="staging"/);
+assert.match(workflow, /node wrapper-helpers\.test\.js/);
+assert.match(workflow, /node entrypoint-lib\.test\.js/);
+assert.match(workflow, /node engine\.test\.js/);
 
 // RCON close/error only schedule reconnects; they never terminate the wrapper.
 const rconLifecycle = wrapper.slice(
@@ -516,9 +593,10 @@ assert.match(rconLifecycle, /setTimeout\(function \(\) \{[\s\S]*poll\(\)/);
 
 // Only the Rust child exit determines the wrapper's resulting exit code.
 const childExit = wrapper.slice(
-	wrapper.indexOf("gameProcess.on('exit'"),
-	wrapper.indexOf("process.on('exit'")
+	wrapper.indexOf("function handleGameEnd("),
+	wrapper.indexOf("\nstartGame();")
 );
+assert.ok(childExit.length > 0);
 assert.match(childExit, /process\.exitCode = typeof code === "number" \? code : 1/);
 assert.strictEqual((wrapper.match(/process\.exitCode\s*=/g) || []).length, 1);
 

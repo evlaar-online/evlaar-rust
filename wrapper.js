@@ -20,10 +20,13 @@ const {
 	carbonRestartRequested,
 	carbonRelaunchDecision,
 	closeSocketQuietly,
-	createBootLineCondenser
+	createBootLineCondenser,
+	createByteLineSplitter,
+	createStopController,
+	isUnityFilenameTrailer
 } = require("./wrapper-helpers");
 
-// Every line that reaches the wrapper gets one YYYY-MM-DD HH:MM:SS prefix.
+// Every line that reaches the wrapper gets one DD-MM-YYYY HH:MM:SS prefix.
 // That same line is printed to the panel and, when LOG_FILE is set, appended to the file.
 let consoleLogFd = null;
 let unityLogTimer = null;
@@ -118,7 +121,7 @@ const condenseBootLines = createBootLineCondenser();
 function keepConsoleLine(str) {
 	if (!str) return false;
 	if (str.startsWith("Fallback handler could not load library")) return false;
-	if (str.includes("Filename:")) return false;
+	if (isUnityFilenameTrailer(str)) return false;
 	if (str.includes("ERROR: Shader ")) return false;
 	if (str.includes("WARNING: Shader ")) return false;
 	if (str.startsWith("Loading Prefab Bundle ")) {
@@ -193,24 +196,28 @@ function stopUnityLogFollow() {
 function followUnityLog(logPath) {
 	if (!logPath || logPath === "-" || logPath === "/dev/null") return;
 	let offset = 0;
-	let remainder = "";
+	const newSplitter = () => createByteLineSplitter((line) => {
+		if (!line || hasLogTimestamp(line)) return;
+		emitShared("file", line);
+	});
+	let splitter = newSplitter();
 	try { offset = fs.statSync(logPath).size; } catch (e) { offset = 0; }
 	unityLogTimer = setInterval(() => {
 		let stat;
 		try { stat = fs.statSync(logPath); } catch (e) { return; }
 		if (stat.size < offset) {
 			offset = 0;
-			remainder = "";
+			splitter = newSplitter();
 		}
 		if (stat.size === offset) return;
 		let fd = null;
+		let buf = null;
 		try {
 			fd = fs.openSync(logPath, "r");
 			const len = stat.size - offset;
-			const buf = Buffer.alloc(len);
+			buf = Buffer.alloc(len);
 			fs.readSync(fd, buf, 0, len, offset);
 			offset = stat.size;
-			remainder += buf.toString("utf8");
 		} catch (e) {
 			return;
 		} finally {
@@ -218,14 +225,7 @@ function followUnityLog(logPath) {
 				try { fs.closeSync(fd); } catch (e) {}
 			}
 		}
-		let newline = remainder.indexOf("\n");
-		while (newline !== -1) {
-			const line = remainder.slice(0, newline).replace(/\r$/, "");
-			remainder = remainder.slice(newline + 1);
-			newline = remainder.indexOf("\n");
-			if (!line || hasLogTimestamp(line)) continue;
-			emitShared("file", line);
-		}
+		splitter.push(buf);
 	}, 250);
 	if (unityLogTimer.unref) unityLogTimer.unref();
 }
@@ -252,45 +252,68 @@ function observeGameLine(line) {
 // Unity/Carbon line on both streams is kept once, while a stderr-only error still prints.
 function startGame() {
 	ensureDedicatedExecutables(fs);
-	gameProcess = spawn(spawnCmd, spawnArgs, {
+	const child = spawn(spawnCmd, spawnArgs, {
 		stdio: ['ignore', 'pipe', 'pipe'],
 		env: process.env
 	});
-	gameProcess.stdout.on("data", createGameOutputHandler((line) => {
+	gameProcess = child;
+	const onGameStdout = createGameOutputHandler((line) => {
 		observeGameLine(line);
 		writePanel(line);
-	}, filterLine, () => monoLogStream));
-	gameProcess.stderr.on("data", createGameOutputHandler((line) => {
+	}, filterLine, () => monoLogStream);
+	const onGameStderr = createGameOutputHandler((line) => {
 		observeGameLine(line);
 		writeStderr(line);
-	}, filterLine, () => monoLogStream));
-	gameProcess.on('exit', function (code, signal) {
-		if (carbonRelaunchDecision({
-			requested: carbonRestart.requested,
-			relaunches: carbonRestart.relaunches,
-			code,
-			signal
-		})) {
-			carbonRestart.requested = false;
-			carbonRestart.relaunches += 1;
-			writePanel("Carbon patched the assemblies and stopped so they can load. Starting Rust again in this same boot.");
-			startGame();
-			return;
-		}
+	}, filterLine, () => monoLogStream);
+	child.stdout.on("data", onGameStdout);
+	child.stderr.on("data", onGameStderr);
+	child.stdout.on("end", onGameStdout.flush);
+	child.stderr.on("end", onGameStderr.flush);
 
-		exited = true;
-		stopRconLifecycle();
-
-		if (code) writePanel("Main game process exited with code " + code);
-		else if (signal) writePanel("Main game process exited from signal " + signal);
-		if (monoLogStream) {
-			try { monoLogStream.end(); } catch {}
-		}
-		try { rl.close(); } catch {}
-		process.stdin.pause();
-		closeConsoleLog();
-		process.exitCode = typeof code === "number" ? code : 1;
+	// 'close' fires after stdout/stderr are drained, so the last lines still
+	// reach the log file. A spawn error may or may not be followed by 'close'.
+	let ended = false;
+	const end = (code, signal) => {
+		if (ended) return;
+		ended = true;
+		handleGameEnd(code, signal);
+	};
+	child.on("close", end);
+	child.on("error", function (err) {
+		writePanel("Failed to run the game process: " + (err && err.message ? err.message : err));
+		end(1, null);
 	});
+}
+
+function handleGameEnd(code, signal) {
+	if (exited) return;
+	// A stop request wins over Carbon's restart-after-patch.
+	if (!stopController.isStopping() && carbonRelaunchDecision({
+		requested: carbonRestart.requested,
+		relaunches: carbonRestart.relaunches,
+		code,
+		signal
+	})) {
+		carbonRestart.requested = false;
+		carbonRestart.relaunches += 1;
+		writePanel("Carbon patched the assemblies and stopped so they can load. Starting Rust again in this same boot.");
+		startGame();
+		return;
+	}
+
+	exited = true;
+	stopController.cancel();
+	stopRconLifecycle();
+
+	if (code) writePanel("Main game process exited with code " + code);
+	else if (signal) writePanel("Main game process exited from signal " + signal);
+	if (monoLogStream) {
+		try { monoLogStream.end(); } catch {}
+	}
+	try { rl.close(); } catch {}
+	process.stdin.pause();
+	closeConsoleLog();
+	process.exitCode = typeof code === "number" ? code : 1;
 }
 startGame();
 
@@ -313,6 +336,24 @@ function createPacket(command, identifier) {
 
 var consoleSocket = null;
 var activeSocket = null;
+
+function isSocketOpen(ws) {
+	return Boolean(ws && ws.readyState === (ws.OPEN || 1));
+}
+
+// docker stop / panel kill send SIGTERM. Save through RCON before Rust goes down.
+const stopController = createStopController({
+	sendQuit: () => {
+		if (!isSocketOpen(consoleSocket)) return false;
+		consoleSocket.send(createPacket("quit"));
+		return true;
+	},
+	kill: (sig) => { if (gameProcess) gameProcess.kill(sig); },
+	write: writePanel,
+	isExited: () => exited
+});
+process.on("SIGTERM", () => stopController.request("SIGTERM"));
+process.on("SIGINT", () => stopController.request("SIGINT"));
 var retryTimer = null;
 var attemptId = 0;
 var dialing = false;
@@ -328,7 +369,7 @@ const rconTracker = createRconCommandTracker({
 // commands explicitly so they remain visible in the Pterodactyl console.
 const handleConsoleLine = createConsoleInputHandler({
 	getSocket: () => consoleSocket,
-	isSocketOpen: (ws) => Boolean(ws && ws.readyState === (ws.OPEN || 1)),
+	isSocketOpen,
 	tracker: rconTracker,
 	write: writePanel,
 	echoCommand: true,
@@ -410,7 +451,7 @@ var poll = function () {
 
 	dialing = true;
 	var myId = ++attemptId;
-	var serverHostname = process.env.RCON_IP ? process.env.RCON_IP : "localhost";
+	var serverHostname = process.env.RCON_IP ? process.env.RCON_IP : "127.0.0.1";
 	var serverPort = process.env.RCON_PORT;
 	var serverPassword = process.env.RCON_PASS;
 	var WebSocket = require("ws");
@@ -434,6 +475,8 @@ var poll = function () {
 			try { ws.terminate(); } catch (e) {}
 		}
 		if (exited || myId !== attemptId) return;
+		// Rust closes RCON while it shuts down after "quit"; nothing to reconnect to.
+		if (stopController.isStopping()) return;
 		if (wasConnected) {
 			if (!retryWarningShown) {
 				retryWarningShown = true;

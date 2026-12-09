@@ -1,46 +1,43 @@
-# Ferrite's linux-x64 build needs glibc 2.38. libferrite_tracy.so fails on
-# Debian 12 (glibc 2.36), which is what ghcr.io/sturdystubs/aioegg:production
-# is. Debian 13 has glibc 2.41. The egg scripts still come from that image.
-FROM ghcr.io/sturdystubs/aioegg:production AS egg
+# Evlaar Rust server image (Unity and Ferrite) for the Pterodactyl-compatible panel.
+# Debian 13: Ferrite linux-x64 needs glibc 2.38 (libferrite_tracy.so); Debian 12 has 2.36.
+
+# Node runtime and the ws package for the wrapper's RCON client.
+FROM node:22-trixie-slim AS node
+WORKDIR /opt/egg
+RUN npm install --omit=dev --no-audit --no-fund --no-package-lock ws@8
+
+# keepstdio LD_PRELOAD shim (PREVENT_FD=1).
+FROM debian:trixie-slim AS shim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY shims/keepstdio.c /tmp/keepstdio.c
+RUN gcc -shared -fPIC -O2 -Wall -o /tmp/libkeepstdio.so /tmp/keepstdio.c -ldl
 
 FROM debian:trixie-slim
-
 ENV DEBIAN_FRONTEND=noninteractive
 
+# lib32gcc-s1/lib32stdc++6/libsdl2:i386: SteamCMD. libgdiplus: Rust map rendering on Unity.
+# libicu76/libssl3t64: .NET runtime on Ferrite. util-linux: `script` for MONO_LOGGING.
 RUN dpkg --add-architecture i386 \
-	&& apt-get update \
-	&& apt-get install -y --no-install-recommends \
-		ca-certificates \
-		curl \
-		unzip \
-		jq \
-		tzdata \
-		iproute2 \
-		util-linux \
-		lib32gcc-s1 \
-		lib32stdc++6 \
-		libgdiplus \
-		libsdl2-2.0-0:i386 \
-	&& rm -rf /var/lib/apt/lists/*
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates curl unzip tar iproute2 tzdata tini util-linux \
+        lib32gcc-s1 lib32stdc++6 libsdl2-2.0-0:i386 libgdiplus libicu76 libssl3t64 \
+    && rm -rf /var/lib/apt/lists/*
 
-ARG NODE_VERSION=20.20.2
-RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" \
-		| tar -xz -C /usr/local --strip-components=1 \
-	&& node --version
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /opt/egg/node_modules /node_modules
+COPY --from=shim /tmp/libkeepstdio.so /usr/local/lib/libkeepstdio.so
 
-COPY --from=egg /usr/local/lib/libkeepstdio.so /usr/local/lib/libkeepstdio.so
-COPY --from=egg /node_modules/ws /node_modules/ws
-COPY --from=egg /entrypoint.js /entrypoint.js
-COPY --from=egg /js /js
-
-COPY wrapper.js /wrapper.js
-COPY wrapper-helpers.js /wrapper-helpers.js
-COPY engine.js /engine.js
-COPY engine-preload.js /engine-preload.js
-
-RUN useradd -d /home/container -m container
+RUN useradd -m -d /home/container -s /bin/bash container
 USER container
 ENV USER=container HOME=/home/container
 WORKDIR /home/container
 
-CMD ["node", "/engine-preload.js"]
+COPY entrypoint.js entrypoint-lib.js engine.js wrapper.js wrapper-helpers.js /
+
+# tini reaps zombies and passes SIGTERM to the entrypoint, which hands it to the
+# wrapper so Rust can save through RCON before the container stops.
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "/entrypoint.js"]

@@ -1,5 +1,8 @@
 name: Publish image
 
+# The same tree lives in evlaar-rust (production) and evlaar-rust-staging.
+# Each repository publishes its own image; the eggs/ folder is not built.
+
 on:
   push:
     branches:
@@ -18,6 +21,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test wrapper, entrypoint, engine and eggs
+        run: |
+          node wrapper-helpers.test.js
+          node entrypoint-lib.test.js
+          node engine.test.js
+
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -27,12 +41,19 @@ jobs:
 
       - name: Image name
         id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/evlaar-rust:production" >> "$GITHUB_OUTPUT"
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          if [ "${GITHUB_REPOSITORY#*/}" = "evlaar-rust-staging" ]; then
+            image="ghcr.io/${owner}/evlaar-rust-staging"; channel="staging"
+          else
+            image="ghcr.io/${owner}/evlaar-rust"; channel="production"
+          fi
+          echo "tags=${image}:${channel},${image}:sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: ${{ steps.image.outputs.name }}
+          tags: ${{ steps.image.outputs.tags }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
