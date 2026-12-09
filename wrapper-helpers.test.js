@@ -465,6 +465,8 @@ assert.doesNotMatch(egg.startup, /^\( chmod /);
 assert.doesNotMatch(egg.startup, /MODDING_ROOT/);
 assert.strictEqual(egg.variables.find((variable) => variable.env_variable === "MODDING_ROOT"), undefined);
 assert.match(egg.startup, /-logfile - /);
+const hostname = egg.variables.find((variable) => variable.env_variable === "HOSTNAME");
+assert.strictEqual(hostname.rules, "required|string|max:100");
 const gameEngine = egg.variables.find((variable) => variable.env_variable === "ENGINE");
 assert.strictEqual(gameEngine.default_value, "unity");
 assert.match(gameEngine.rules, /^required\|in:unity,ferrite$/);

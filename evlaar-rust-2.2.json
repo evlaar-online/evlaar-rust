@@ -38,7 +38,7 @@
             "default_value": "A Rust Server",
             "user_viewable": true,
             "user_editable": true,
-            "rules": "required|string|max:60",
+            "rules": "required|string|max:100",
             "field_type": "text"
         },
         {
