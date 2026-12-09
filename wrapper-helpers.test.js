@@ -460,10 +460,16 @@ assert.match(wrapper, /closeSocketQuietly\(socket\)/);
 assert.match(wrapper, /createBootLineCondenser\(/);
 assert.match(wrapper, /if \(!line \|\| hasLogTimestamp\(line\)\) continue;/);
 
-const egg = JSON.parse(fs.readFileSync("./evlaar-rust-2.2.json", "utf8"));
-assert.strictEqual(egg.name, "Evlaar Rust 2.2");
+const egg = JSON.parse(fs.readFileSync("./evlaar-rust-2.3.json", "utf8"));
+assert.strictEqual(egg.name, "Evlaar Rust 2.3");
 assert.strictEqual(
 	egg.meta.update_url,
+	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/evlaar-rust-2.3.json"
+);
+const previousEgg = JSON.parse(fs.readFileSync("./evlaar-rust-2.2.json", "utf8"));
+assert.strictEqual(previousEgg.name, "Evlaar Rust 2.2");
+assert.strictEqual(
+	previousEgg.meta.update_url,
 	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/evlaar-rust-2.2.json"
 );
 assert.doesNotMatch(JSON.stringify(egg), /\bga\b/i);
