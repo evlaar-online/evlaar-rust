@@ -185,7 +185,7 @@
             "name": "Query Port",
             "description": "Server Query Port. Can't be the same as Game's primary port.",
             "env_variable": "QUERY_PORT",
-            "default_value": "28016",
+            "default_value": "28017",
             "user_viewable": true,
             "user_editable": true,
             "rules": "required|integer",
