@@ -109,6 +109,25 @@ async function resolveAppPublicIp() {
 	warn("Could not detect the public IP; Rust+ may not pair. Set App Public IP if this persists.");
 }
 
+// ---------------------------------------------------------------- custom map
+
+// Rust stops during boot when it cannot download the custom map. Check the URL
+// first and fall back to a generated map, so the server still comes up.
+function checkMapUrl() {
+	const url = String(process.env.MAP_URL || "").trim();
+	if (!url) return;
+	const res = spawnSync("curl", lib.mapUrlCheckArgs(url), { encoding: "utf8" });
+	const code = (res.stdout || "").trim();
+	if (lib.mapUrlWorks(code)) {
+		info(`Custom map URL answered ${code}; using the custom map.`);
+		return;
+	}
+	const reason = code && code !== "000" ? `HTTP ${code}` : ((res.stderr || "").trim() || "no answer");
+	warn(`The custom map URL does not work (${reason}): ${url}`);
+	warn(`Generating a map instead: ${process.env.LEVEL || "Procedural Map"}, size ${process.env.WORLD_SIZE || "?"}, seed ${process.env.WORLD_SEED || "?"}. Fix or clear Custom Map URL to stop this warning.`);
+	process.env.MAP_URL = "";
+}
+
 // ---------------------------------------------------------------- game files
 
 async function ensureSteamCmd() {
@@ -309,6 +328,7 @@ async function main() {
 	info(`Engine: ${sel.engine} | framework: ${process.env.FRAMEWORK} | branch: ${sel.branch}`);
 
 	await resolveAppPublicIp();
+	checkMapUrl();
 
 	if (sel.moddingRoot) fs.mkdirSync(path.join(HOME, sel.moddingRoot), { recursive: true });
 

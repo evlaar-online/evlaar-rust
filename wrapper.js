@@ -23,7 +23,8 @@ const {
 	createBootLineCondenser,
 	createByteLineSplitter,
 	createStopController,
-	isUnityFilenameTrailer
+	isUnityFilenameTrailer,
+	stripTerminalControls
 } = require("./wrapper-helpers");
 
 // Every line that reaches the wrapper gets one DD-MM-YYYY HH:MM:SS prefix.
@@ -133,8 +134,8 @@ function keepConsoleLine(str) {
 }
 
 function filterLine(line) {
-	const str = String(line).replace(/\r/g, "");
-	if (!str) return null;
+	const str = stripTerminalControls(String(line).replace(/\r/g, ""));
+	if (!str.trim()) return null;
 	const lines = condenseBootLines(str);
 	const kept = [];
 	for (let i = 0; i < lines.length; i++) {

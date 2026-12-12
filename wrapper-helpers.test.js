@@ -23,6 +23,7 @@ const {
 	createBootLineCondenser,
 	createStopController,
 	isUnityFilenameTrailer,
+	stripTerminalControls,
 	DEDICATED_EXECUTABLES
 } = require("./wrapper-helpers");
 
@@ -492,6 +493,17 @@ assert.strictEqual(isUnityFilenameTrailer("[Chat] Bob: what Filename: is it?"), 
 	assert.deepStrictEqual(events, ["SIGTERM"]);
 }
 
+// Cursor moves, screen clears and other control codes never reach the panel
+// terminal, where they make later lines overwrite older ones. Colours stay.
+assert.strictEqual(stripTerminalControls("plain\tline"), "plain\tline");
+assert.strictEqual(stripTerminalControls("\u001b[32mgreen\u001b[0m"), "\u001b[32mgreen\u001b[0m");
+assert.strictEqual(stripTerminalControls("\u001b[10A\u001b[2KHost stopped"), "Host stopped");
+assert.strictEqual(stripTerminalControls("\u001b[H\u001b[2J\u001b[?1049lcleared"), "cleared");
+assert.strictEqual(stripTerminalControls("\u001b7saved\u001b8"), "saved");
+assert.strictEqual(stripTerminalControls("\u001b]0;title\u0007after"), "after");
+assert.strictEqual(stripTerminalControls("bell\u0007 nul\u0000 end\u001b"), "bell nul end");
+assert.strictEqual(stripTerminalControls("Zoë 🐺 \u001b[1;31mred\u001b[m"), "Zoë 🐺 \u001b[1;31mred\u001b[m");
+
 // Static integration guardrails for the wrapper's actual child, stdin, and RCON paths.
 const wrapper = fs.readFileSync(require.resolve("./wrapper"), "utf8").replace(/\r\n/g, "\n");
 assert.match(wrapper, /stdio:\s*\[['"]ignore['"],\s*['"]pipe['"],\s*['"]pipe['"]\]/);
@@ -505,6 +517,7 @@ assert.match(wrapper, /child\.on\("error",/);
 assert.match(wrapper, /process\.on\("SIGTERM", \(\) => stopController\.request\("SIGTERM"\)\)/);
 assert.match(wrapper, /!stopController\.isStopping\(\) && carbonRelaunchDecision\(/);
 assert.match(wrapper, /: "127\.0\.0\.1"/);
+assert.match(wrapper, /const str = stripTerminalControls\(String\(line\)\.replace\(\/\\r\/g, ""\)\);/);
 assert.doesNotMatch(wrapper, /stdio:\s*["']inherit["']|\.pipe\(process\.(?:stdout|stderr)\)/);
 assert.doesNotMatch(wrapper, /json\.Message|panel\.rcon|appendFile\(["']latest\.log|writeFile\(["']latest\.log/);
 assert.match(wrapper, /createRconCommandTracker\(/);

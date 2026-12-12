@@ -135,6 +135,19 @@ function carbonDoorstopPrefix(homeDir) {
 	return `LD_PRELOAD="${homeDir}/libdoorstop.so\${LD_PRELOAD:+:\$LD_PRELOAD}" `;
 }
 
+// Asks for the first byte only and stops after MAP_URL_TIMEOUT_S. The HTTP code
+// is printed even when curl gives up, so a host that ignores the range and
+// starts sending the whole map still counts as working.
+const MAP_URL_TIMEOUT_S = 20;
+function mapUrlCheckArgs(url) {
+	return ["-sS", "-L", "-r", "0-0", "-o", "/dev/null", "--max-time", String(MAP_URL_TIMEOUT_S), "-w", "%{http_code}", url];
+}
+
+function mapUrlWorks(httpCode) {
+	const code = Number(String(httpCode == null ? "" : httpCode).trim());
+	return code >= 200 && code < 300;
+}
+
 function maskSecrets(text, secrets) {
 	let out = String(text);
 	for (const secret of secrets) {
@@ -163,6 +176,8 @@ module.exports = {
 	frameworkPackage,
 	isOn,
 	isSteamDownloadCommand,
+	mapUrlCheckArgs,
+	mapUrlWorks,
 	maskSecrets,
 	needsDoorstop,
 	normalizedFramework,

@@ -73,6 +73,18 @@ assert.strictEqual(lib.isSteamDownloadCommand("curl"), false);
 
 assert.strictEqual(lib.maskSecrets("+rcon.password hunter22 x", ["hunter22"]), "+rcon.password ******** x");
 
+// Custom map URL check: only a 2xx answer keeps the custom map.
+for (const code of ["200", "206", " 200\n"]) assert.strictEqual(lib.mapUrlWorks(code), true, code);
+for (const code of ["404", "403", "500", "301", "000", "", null, "abc"]) assert.strictEqual(lib.mapUrlWorks(code), false, String(code));
+{
+	const args = lib.mapUrlCheckArgs("https://maps.test/a.map?x=1&y=2");
+	assert.strictEqual(args.at(-1), "https://maps.test/a.map?x=1&y=2");
+	assert.ok(args.includes("-L") && args.includes("--max-time"));
+	assert.deepStrictEqual(args.slice(args.indexOf("-r"), args.indexOf("-r") + 2), ["-r", "0-0"]);
+	assert.ok(!args.includes("-f") && !args.includes("-fsSL"), "curl must print the HTTP code, not fail on it");
+}
+assert.match(fs.readFileSync("./entrypoint.js", "utf8").replace(/\r\n/g, "\n"), /await resolveAppPublicIp\(\);\n\tcheckMapUrl\(\);/);
+
 // The egg's startup line through the real two-stage expansion: the entrypoint's
 // eval + {{VAR}} rewrite, then the wrapper's `bash -lc`.
 const bashCheck = spawnSync("bash", ["-c", "exit 0"]);

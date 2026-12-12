@@ -74,6 +74,16 @@ function isUnityFilenameTrailer(line) {
 	return UNITY_FILENAME_TRAILER.test(String(line == null ? "" : line).trim());
 }
 
+// The panel console is a terminal, so a cursor move or screen clear in game
+// output makes later lines (and the daemon's own messages) overwrite older
+// ones. Colours (SGR, ESC[...m) are kept; every other escape sequence and
+// control character except tab is dropped.
+// One pass: SGR colour | other CSI | OSC | DCS/PM/APC/SOS | other ESC | control char.
+const TERMINAL_CONTROL = /(\u001b\[[0-?]*[ -\/]*m)|\u001b\[[0-?]*[ -\/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[PX^_][^\u001b]*(?:\u001b\\)?|\u001b[ -\/]*[0-~]?|[\u0000-\u0008\u000b-\u001f\u007f\u009b]/g;
+function stripTerminalControls(text) {
+	return String(text == null ? "" : text).replace(TERMINAL_CONTROL, (match, colour) => colour || "");
+}
+
 // Turns a container stop signal into a saved shutdown. The first signal sends
 // "quit" over RCON so Rust saves; without RCON, or if Rust has not exited by
 // the timeout, the game gets SIGTERM. A second signal escalates to SIGKILL.
@@ -628,6 +638,7 @@ module.exports = {
 	createGameOutputHandler,
 	createStopController,
 	isUnityFilenameTrailer,
+	stripTerminalControls,
 	createRconCommandTracker,
 	isUnsolicitedRconBroadcast,
 	createRconMessageHandler,

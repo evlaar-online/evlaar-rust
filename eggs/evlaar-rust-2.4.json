@@ -142,7 +142,7 @@
         },
         {
             "name": "Custom Map URL",
-            "description": "Overwrites the map with the one from the direct download URL. Invalid URLs will cause the server to crash.",
+            "description": "Overwrites the map with the one from the direct download URL. If the URL does not work at boot, a map is generated from Level, World Size and World Seed instead.",
             "env_variable": "MAP_URL",
             "default_value": "",
             "user_viewable": true,
