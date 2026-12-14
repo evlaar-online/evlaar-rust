@@ -10,10 +10,7 @@ const RUST_APP_ID = "258550";
 const CARBON_RELEASES = "https://github.com/CarbonCommunity/Carbon/releases/download";
 const CARBON_UNITY_TAGS = {
 	public: "production_build",
-	staging: "rustbeta_staging_build",
-	"aux01-staging": "rustbeta_aux01_build",
-	aux02: "rustbeta_aux02_build",
-	aux03: "rustbeta_aux03_build"
+	staging: "rustbeta_staging_build"
 };
 
 const DEPOTDOWNLOADER = {
@@ -38,8 +35,8 @@ function resolvePlatform(framework) {
 	return "vanilla";
 }
 
-// ENGINE=ferrite forces Steam branch new-engine. Otherwise VERSION picks the
-// branch, with a legacy combined FRAMEWORK such as "carbon-staging" as fallback.
+// VERSION picks the branch for either engine (see engine.resolveServerBranch),
+// with a legacy combined FRAMEWORK such as "carbon-staging" as fallback.
 function resolveSelection(env) {
 	const engineName = engine.normalizeEngine(env.ENGINE);
 	const platform = resolvePlatform(env.FRAMEWORK);
@@ -50,6 +47,7 @@ function resolveSelection(env) {
 		ferrite: engineName === "ferrite",
 		platform,
 		branch,
+		version: lc(env.VERSION),
 		minimal,
 		// Oxide always uses the oxide folder, Carbon the carbon folder.
 		moddingRoot: engine.moddingRootFor(platform)
@@ -58,10 +56,21 @@ function resolveSelection(env) {
 
 function validateSelection(sel) {
 	const errors = [];
-	if (sel.platform === "oxide" && !sel.ferrite && !["public", "staging"].includes(sel.branch)) {
-		errors.push(`Oxide has no build for the ${sel.branch} branch. Use public or staging, or the Ferrite engine.`);
+	const warnings = [];
+	const ferriteStaging = sel.ferrite && sel.branch === engine.FERRITE_BRANCHES.staging;
+	if (/aux/.test(sel.version || "")) {
+		warnings.push(`Steam no longer has the ${sel.version} branch; using ${sel.branch}. Pick Public, Release or Staging in Version.`);
 	}
-	return { errors, warnings: [] };
+	if (sel.platform === "oxide" && ferriteStaging) {
+		errors.push("Oxide has no Ferrite staging build yet. Set Version to Public or Release, or use Carbon or Vanilla.");
+	}
+	if (sel.platform === "carbon" && sel.ferrite && sel.minimal) {
+		warnings.push("Carbon has no Minimal build for Ferrite; installing the Debug build.");
+	}
+	if (sel.platform === "carbon" && ferriteStaging) {
+		warnings.push(`Carbon's Ferrite build is made for ${engine.FERRITE_BRANCHES.release}; on ${sel.branch} some hooks may not install.`);
+	}
+	return { errors, warnings };
 }
 
 // The FRAMEWORK value the egg's startup line and the wrapper see.
@@ -83,8 +92,7 @@ function frameworkPackage(sel) {
 	if (sel.platform === "carbon") {
 		const name = sel.minimal ? "Carbon Minimal" : "Carbon";
 		if (sel.ferrite) {
-			const url = sel.minimal ? engine.CARBON_FERRITE.minimal : engine.CARBON_FERRITE.debug;
-			return { label: `${name} (Ferrite)`, url, file: "carbon.tar.gz", kind: "tar.gz" };
+			return { label: "Carbon (Ferrite)", url: engine.CARBON_FERRITE.url, file: "carbon.tar.gz", kind: "tar.gz" };
 		}
 		const tag = CARBON_UNITY_TAGS[sel.branch];
 		if (!tag) return null;
@@ -104,10 +112,23 @@ function extensionDirectory(sel) {
 	return "";
 }
 
-// Carbon on Unity loads through Doorstop. On Ferrite it loads itself from
-// HarmonyMods/Carbon.Ferrite.dll, so there is no preload.
+// Carbon on Unity loads through Doorstop. On Ferrite it has its own launcher
+// instead, so there is no preload.
 function needsDoorstop(sel) {
 	return sel.platform === "carbon" && !sel.ferrite;
+}
+
+// The program the startup line runs: Carbon on Ferrite starts through
+// RustCarbonDedicated with the same arguments; everything else is RustDedicated.
+function serverLauncher(sel) {
+	return sel.platform === "carbon" && sel.ferrite ? engine.CARBON_FERRITE.launcher : "RustDedicated";
+}
+
+// Swaps the egg's leading ./RustDedicated for the chosen launcher.
+function withLauncher(startup, launcher) {
+	const text = String(startup == null ? "" : startup);
+	if (!launcher || launcher === "RustDedicated") return text;
+	return text.replace(/^(\s*)\.\/RustDedicated(?=\s|$)/, "$1./" + launcher);
 }
 
 function steamCmdArgs(installDir, branch, validate) {
@@ -180,6 +201,8 @@ module.exports = {
 	mapUrlWorks,
 	maskSecrets,
 	needsDoorstop,
+	serverLauncher,
+	withLauncher,
 	normalizedFramework,
 	resolvePlatform,
 	resolveSelection,

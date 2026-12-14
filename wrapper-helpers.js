@@ -441,6 +441,7 @@ function createTimestampedLogWriter(options) {
 
 const DEDICATED_EXECUTABLES = [
 	"RustDedicated",
+	"RustCarbonDedicated",
 	"runds.sh",
 	"bin/linux-x64/RustDedicated",
 	"bin/linux-x64/ferrite-mapgen",

@@ -334,6 +334,7 @@ assert.deepStrictEqual(ensureDedicatedExecutables({
 }, ["RustDedicated", "runds.sh"]), ["runds.sh"]);
 assert.deepStrictEqual(DEDICATED_EXECUTABLES, [
 	"RustDedicated",
+	"RustCarbonDedicated",
 	"runds.sh",
 	"bin/linux-x64/RustDedicated",
 	"bin/linux-x64/ferrite-mapgen",
@@ -538,17 +539,17 @@ assert.match(wrapper, /if \(!line \|\| hasLogTimestamp\(line\)\) return;/);
 
 // Eggs: one per image, identical apart from name, image and update URL.
 const eggFile = (name) => JSON.parse(fs.readFileSync("./eggs/" + name, "utf8"));
-const egg = eggFile("evlaar-rust-2.4.json");
-const stagingEgg = eggFile("evlaar-rust-2.4-staging.json");
-assert.strictEqual(egg.name, "Evlaar Rust 2.4");
-assert.strictEqual(stagingEgg.name, "Evlaar Rust 2.4 (Staging)");
+const egg = eggFile("evlaar-rust-2.5.json");
+const stagingEgg = eggFile("evlaar-rust-2.5-staging.json");
+assert.strictEqual(egg.name, "Evlaar Rust 2.5");
+assert.strictEqual(stagingEgg.name, "Evlaar Rust 2.5 (Staging)");
 assert.strictEqual(
 	egg.meta.update_url,
-	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/eggs/evlaar-rust-2.4.json"
+	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust/master/eggs/evlaar-rust-2.5.json"
 );
 assert.strictEqual(
 	stagingEgg.meta.update_url,
-	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust-staging/main/eggs/evlaar-rust-2.4-staging.json"
+	"https://raw.githubusercontent.com/evlaar-online/evlaar-rust-staging/main/eggs/evlaar-rust-2.5-staging.json"
 );
 assert.deepStrictEqual(Object.keys(egg.docker_images), ["ghcr.io/evlaar-online/evlaar-rust:production"]);
 assert.deepStrictEqual(Object.keys(stagingEgg.docker_images), ["ghcr.io/evlaar-online/evlaar-rust-staging:staging"]);

@@ -35,14 +35,16 @@ const eggs = fs.readdirSync("eggs").filter((name) => name.endsWith(".json")).map
 assert.ok(eggs.length > 0);
 
 const cases = [
-	[{ ENGINE: "ferrite", VERSION: "public", FRAMEWORK: "oxide" }, "new-engine"],
-	[{ ENGINE: "Ferrite", VERSION: "staging", FRAMEWORK: "carbon" }, "new-engine"],
-	[{ ENGINE: "new-engine", VERSION: "public", FRAMEWORK: "vanilla" }, "new-engine"],
+	[{ ENGINE: "ferrite", VERSION: "public", FRAMEWORK: "oxide" }, "new-engine-release"],
+	[{ ENGINE: "ferrite", VERSION: "release", FRAMEWORK: "carbon" }, "new-engine-release"],
+	[{ ENGINE: "Ferrite", VERSION: "staging", FRAMEWORK: "carbon" }, "new-engine-staging"],
+	[{ ENGINE: "new-engine", VERSION: "public", FRAMEWORK: "vanilla" }, "new-engine-release"],
+	[{ ENGINE: "ferrite", VERSION: "aux01-staging", FRAMEWORK: "carbon" }, "new-engine-release"],
 	[{ ENGINE: "unity", VERSION: "public", FRAMEWORK: "carbon" }, "public"],
 	[{ ENGINE: "unity", VERSION: "release", FRAMEWORK: "oxide" }, "public"],
 	[{ ENGINE: "unity", VERSION: "staging", FRAMEWORK: "oxide" }, "staging"],
-	[{ ENGINE: "unity", VERSION: "aux01-staging", FRAMEWORK: "carbon" }, "aux01-staging"],
-	[{ ENGINE: "unity", VERSION: "aux02", FRAMEWORK: "carbon" }, "aux02"],
+	[{ ENGINE: "unity", VERSION: "aux01-staging", FRAMEWORK: "carbon" }, "public"],
+	[{ ENGINE: "unity", VERSION: "aux02", FRAMEWORK: "carbon" }, "public"],
 	[{ ENGINE: "", VERSION: "", FRAMEWORK: "oxide-staging" }, "staging"],
 	[{}, "public"]
 ];
@@ -79,7 +81,7 @@ const versionFs = {
 		if (file.endsWith("Oxide.Core.dll")) return Buffer.from("2.0.4163.0 Version=2.0.3809.0");
 		if (file.endsWith("Oxide.Rust.dll")) return Buffer.from("2.0.8022-ferrite+42b549cb6971edcc");
 		if (file.endsWith("Oxide.Ferrite.dll")) return Buffer.from("2.0.2.0");
-		if (file.endsWith("Carbon.Ferrite.dll")) return Buffer.from("3.0.117-DebugUnix+14d8867bf72e");
+		if (file.endsWith("carbon/managed/Carbon.dll")) return Buffer.from("3.0.117-DebugUnix+14d8867bf72e");
 		throw new Error("missing " + file);
 	}
 };
@@ -89,11 +91,14 @@ assert.strictEqual(
 );
 assert.strictEqual(engine.describeInstalledVersions(versionFs, "/home/container", ["Carbon"]), "Carbon 3.0.117-DebugUnix");
 const carbonPlan = engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "ferrite", FRAMEWORK: "carbon" });
-assert.strictEqual(carbonPlan.url, engine.CARBON_FERRITE.debug);
+assert.strictEqual(carbonPlan.url, "https://github.com/CarbonCommunity/Carbon/releases/download/ferrite_new_engine_build/Carbon.Linux.Debug.Ferrite.tar.gz");
 assert.strictEqual(carbonPlan.label, "Carbon");
+// Carbon has no Minimal Ferrite build; Minimal gets the Debug build.
 const minimalPlan = engine.carbonUpdatePlan({ FRAMEWORK_UPDATE: "1", ENGINE: "Ferrite", FRAMEWORK: "carbon-minimal" });
-assert.strictEqual(minimalPlan.url, engine.CARBON_FERRITE.minimal);
-assert.strictEqual(minimalPlan.label, "Carbon Minimal");
+assert.strictEqual(minimalPlan.url, engine.CARBON_FERRITE.url);
+assert.strictEqual(engine.CARBON_FERRITE.launcher, "RustCarbonDedicated");
+assert.strictEqual(engine.isFerriteBranch("new-engine-staging"), true);
+assert.strictEqual(engine.isFerriteBranch("staging"), false);
 
 assert.strictEqual(engine.ferriteExtensionPlan({ FRAMEWORK: "oxide", RUSTEDIT_EXT: "1" }), null);
 const extPlan = engine.ferriteExtensionPlan({
@@ -194,9 +199,9 @@ for (const eggName of eggs) {
 		assert.strictEqual(result.stdout, branch, eggName + " " + JSON.stringify(env));
 	}
 
-	const carbon = bash(guard + "\nBRANCH=new-engine; FRAMEWORK=Carbon-Minimal; reject_unsupported_engine", {});
+	const carbon = bash(guard + "\nBRANCH=new-engine-release; FRAMEWORK=Carbon-Minimal; reject_unsupported_engine", {});
 	assert.strictEqual(carbon.status, 0, carbon.stderr + carbon.stdout);
-	const oxideOk = bash(guard + "\nBRANCH=new-engine; FRAMEWORK=oxide; reject_unsupported_engine", {});
+	const oxideOk = bash(guard + "\nBRANCH=new-engine-release; FRAMEWORK=oxide; reject_unsupported_engine", {});
 	assert.strictEqual(oxideOk.status, 0, oxideOk.stderr);
 
 	assert.match(script, /quiet_download/);
@@ -230,21 +235,22 @@ for (const eggName of eggs) {
 	assert.ok(engineVar, eggName);
 	assert.strictEqual(engineVar.default_value, "unity");
 	assertChoiceRule(engineVar.rules, ["unity", "ferrite"]);
-	assert.match(engineVar.description, /new-engine/);
+	assert.match(engineVar.description, /new-engine-release/);
+	assert.match(engineVar.description, /new-engine-staging/);
 	assert.match(engineVar.description, /Oxide/);
 	const frameworkVar = egg.variables.find((variable) => variable.env_variable === "FRAMEWORK");
 	assertChoiceRule(frameworkVar.rules, ["vanilla", "oxide", "carbon", "carbon-minimal"]);
 	assert.ok(frameworkVar.rules.split("|").pop().split(",").includes(frameworkVar.default_value));
 	assert.match(frameworkVar.description, /oxide folder/);
-	assert.match(frameworkVar.description, /Ferrite Debug or Minimal/);
+	assert.match(frameworkVar.description, /RustCarbonDedicated/);
 	assert.doesNotMatch(frameworkVar.description, /no Ferrite build/);
 	assert.doesNotMatch(engineVar.description, /not available on Ferrite/);
-	assert.match(script, /Carbon\.Linux\.Debug\.Ferrite\.tar\.gz/);
-	assert.match(script, /Carbon\.Linux\.Minimal\.Ferrite\.tar\.gz/);
+	assert.match(script, /ferrite_new_engine_build\/Carbon\.Linux\.Debug\.Ferrite\.tar\.gz/);
+	assert.doesNotMatch(script, /edge_3\.0_build|aux0\d/);
 	assert.strictEqual(egg.variables.find((variable) => variable.env_variable === "MODDING_ROOT"), undefined);
 	const version = egg.variables.find((variable) => variable.env_variable === "VERSION");
-	assertChoiceRule(version.rules, ["public", "release", "staging", "aux01-staging", "aux02"]);
-	assert.match(version.description, /Ignored when Game Engine is Ferrite/);
+	assertChoiceRule(version.rules, ["public", "release", "staging"]);
+	assert.match(version.description, /new-engine-staging/);
 
 	const startup = egg.startup;
 	assert.match(startup, /^\.\/RustDedicated /);

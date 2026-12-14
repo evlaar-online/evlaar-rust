@@ -9,14 +9,16 @@ const sel = (env) => lib.resolveSelection(env);
 
 // Engine, platform and branch.
 assert.deepStrictEqual(sel({ ENGINE: "unity", FRAMEWORK: "carbon-minimal", VERSION: "staging" }), {
-	engine: "unity", ferrite: false, platform: "carbon", branch: "staging", minimal: true, moddingRoot: "carbon"
+	engine: "unity", ferrite: false, platform: "carbon", branch: "staging", version: "staging", minimal: true, moddingRoot: "carbon"
 });
-assert.deepStrictEqual(sel({ ENGINE: "Ferrite", FRAMEWORK: "Oxide", VERSION: "staging" }), {
-	engine: "ferrite", ferrite: true, platform: "oxide", branch: "new-engine", minimal: false, moddingRoot: "oxide"
+assert.deepStrictEqual(sel({ ENGINE: "Ferrite", FRAMEWORK: "Oxide", VERSION: "Public" }), {
+	engine: "ferrite", ferrite: true, platform: "oxide", branch: "new-engine-release", version: "public", minimal: false, moddingRoot: "oxide"
 });
+assert.strictEqual(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).branch, "new-engine-staging");
+assert.strictEqual(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "release" }).branch, "new-engine-release");
 assert.strictEqual(sel({ FRAMEWORK: "vanilla", VERSION: "public" }).moddingRoot, "");
-assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux01-staging" }).branch, "aux01-staging");
-assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux03" }).branch, "aux03");
+assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux01-staging" }).branch, "public");
+assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux03" }).branch, "public");
 assert.strictEqual(sel({ FRAMEWORK: "carbon-staging" }).branch, "staging");
 assert.strictEqual(sel({}).platform, "vanilla");
 
@@ -27,9 +29,27 @@ assert.strictEqual(lib.normalizedFramework(sel({ ENGINE: "ferrite", FRAMEWORK: "
 assert.strictEqual(lib.normalizedFramework(sel({ FRAMEWORK: "vanilla" })), "vanilla");
 
 // Validation.
-assert.strictEqual(lib.validateSelection(sel({ FRAMEWORK: "oxide", VERSION: "aux02" })).errors.length, 1);
-assert.deepStrictEqual(lib.validateSelection(sel({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "aux02" })).errors, []);
-assert.deepStrictEqual(lib.validateSelection(sel({ FRAMEWORK: "carbon", VERSION: "aux02" })).errors, []);
+const check = (env) => lib.validateSelection(sel(env));
+// Steam removed the aux branches: warn and use public/release.
+assert.deepStrictEqual(check({ FRAMEWORK: "oxide", VERSION: "aux02" }).errors, []);
+assert.match(check({ FRAMEWORK: "oxide", VERSION: "aux02" }).warnings.join(" "), /no longer has the aux02 branch; using public/);
+// Oxide has no Ferrite staging build; Carbon warns and installs its release build.
+assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" }).errors.join(" "), /Oxide has no Ferrite staging build/);
+assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "public" }), { errors: [], warnings: [] });
+assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).errors, []);
+assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).warnings.join(" "), /made for new-engine-release/);
+assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "carbon-minimal", VERSION: "public" }).warnings.join(" "), /no Minimal build for Ferrite/);
+assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "public" }), { errors: [], warnings: [] });
+assert.deepStrictEqual(check({ FRAMEWORK: "oxide", VERSION: "staging" }), { errors: [], warnings: [] });
+
+// Carbon on Ferrite starts through RustCarbonDedicated with the same arguments.
+assert.strictEqual(lib.serverLauncher(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon" })), "RustCarbonDedicated");
+assert.strictEqual(lib.serverLauncher(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon-minimal" })), "RustCarbonDedicated");
+assert.strictEqual(lib.serverLauncher(sel({ ENGINE: "ferrite", FRAMEWORK: "oxide" })), "RustDedicated");
+assert.strictEqual(lib.serverLauncher(sel({ ENGINE: "unity", FRAMEWORK: "carbon" })), "RustDedicated");
+assert.strictEqual(lib.withLauncher("./RustDedicated -batchmode +x", "RustCarbonDedicated"), "./RustCarbonDedicated -batchmode +x");
+assert.strictEqual(lib.withLauncher("./RustDedicated -batchmode", "RustDedicated"), "./RustDedicated -batchmode");
+assert.strictEqual(lib.withLauncher("./RustDedicatedX -a", "RustCarbonDedicated"), "./RustDedicatedX -a");
 
 // Framework downloads.
 const url = (env) => (lib.frameworkPackage(sel(env)) || {}).url;
@@ -40,14 +60,11 @@ assert.strictEqual(url({ FRAMEWORK: "oxide", VERSION: "staging" }),
 	"https://downloads.oxidemod.com/artifacts/Oxide.Rust/staging/Oxide.Rust-linux.zip");
 assert.strictEqual(url({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "public" }),
 	"https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite/Oxide.Rust-linux.zip");
-assert.strictEqual(url({ FRAMEWORK: "oxide", VERSION: "aux02" }), undefined);
 assert.strictEqual(url({ FRAMEWORK: "carbon", VERSION: "public" }), `${CARBON}/production_build/Carbon.Linux.Release.tar.gz`);
 assert.strictEqual(url({ FRAMEWORK: "carbon-minimal", VERSION: "public" }), `${CARBON}/production_build/Carbon.Linux.Minimal.tar.gz`);
 assert.strictEqual(url({ FRAMEWORK: "carbon", VERSION: "staging" }), `${CARBON}/rustbeta_staging_build/Carbon.Linux.Debug.tar.gz`);
-assert.strictEqual(url({ FRAMEWORK: "carbon", VERSION: "aux01-staging" }), `${CARBON}/rustbeta_aux01_build/Carbon.Linux.Debug.tar.gz`);
-assert.strictEqual(url({ FRAMEWORK: "carbon-minimal", VERSION: "aux02" }), `${CARBON}/rustbeta_aux02_build/Carbon.Linux.Minimal.tar.gz`);
-assert.strictEqual(url({ ENGINE: "ferrite", FRAMEWORK: "carbon" }), `${CARBON}/edge_3.0_build/Carbon.Linux.Debug.Ferrite.tar.gz`);
-assert.strictEqual(url({ ENGINE: "ferrite", FRAMEWORK: "carbon-minimal" }), `${CARBON}/edge_3.0_build/Carbon.Linux.Minimal.Ferrite.tar.gz`);
+assert.strictEqual(url({ ENGINE: "ferrite", FRAMEWORK: "carbon" }), `${CARBON}/ferrite_new_engine_build/Carbon.Linux.Debug.Ferrite.tar.gz`);
+assert.strictEqual(url({ ENGINE: "ferrite", FRAMEWORK: "carbon-minimal", VERSION: "staging" }), `${CARBON}/ferrite_new_engine_build/Carbon.Linux.Debug.Ferrite.tar.gz`);
 assert.strictEqual(url({ FRAMEWORK: "vanilla" }), undefined);
 
 // Loader and extension folders.
@@ -63,8 +80,8 @@ assert.deepStrictEqual(lib.enabledExtensions({ CHAOS_EXT: "1", DISCORD_EXT: "0" 
 // Steam arguments.
 assert.deepStrictEqual(lib.steamCmdArgs("/home/container", "public", true),
 	["+force_install_dir", "/home/container", "+login", "anonymous", "+app_update", "258550", "validate", "+quit"]);
-assert.deepStrictEqual(lib.steamCmdArgs("/home/container", "new-engine", false),
-	["+force_install_dir", "/home/container", "+login", "anonymous", "+app_update", "258550", "-beta", "new-engine", "+quit"]);
+assert.deepStrictEqual(lib.steamCmdArgs("/home/container", "new-engine-staging", false),
+	["+force_install_dir", "/home/container", "+login", "anonymous", "+app_update", "258550", "-beta", "new-engine-staging", "+quit"]);
 assert.deepStrictEqual(lib.depotDownloaderArgs("/x", "staging", true),
 	["-app", "258550", "-dir", "/x", "-branch", "staging", "-validate"]);
 assert.strictEqual(lib.isSteamDownloadCommand("/home/container/steamcmd/steamcmd.sh"), true);
@@ -89,7 +106,7 @@ assert.match(fs.readFileSync("./entrypoint.js", "utf8").replace(/\r\n/g, "\n"), 
 // eval + {{VAR}} rewrite, then the wrapper's `bash -lc`.
 const bashCheck = spawnSync("bash", ["-c", "exit 0"]);
 if (bashCheck.status === 0) {
-	const egg = JSON.parse(fs.readFileSync("./eggs/evlaar-rust-2.4.json", "utf8"));
+	const egg = JSON.parse(fs.readFileSync("./eggs/evlaar-rust-2.5.json", "utf8"));
 	const base = {
 		SERVER_PORT: "28015", QUERY_PORT: "28017", RCON_PORT: "28016", APP_PORT: "28082",
 		SERVER_IDENTITY: "rust", GAMEMODE: "vanilla", MAX_PLAYERS: "40", RCON_PASS: "pw", SAVEINTERVAL: "60",
@@ -155,6 +172,8 @@ assert.match(dockerfile, /^FROM debian:trixie-slim$/m);
 assert.match(dockerfile, /ENTRYPOINT \["\/usr\/bin\/tini", "--"\]/);
 const entrypoint = fs.readFileSync("./entrypoint.js", "utf8");
 assert.match(entrypoint, /spawn\("node", \["\/wrapper\.js", startup\]/);
+assert.match(entrypoint, /lib\.withLauncher\(expandStartup\(\), serverLauncher\(sel\)\)/);
+assert.match(entrypoint, /HarmonyMods", "Carbon\.Ferrite\.dll"/);
 assert.match(entrypoint, /for \(const sig of \["SIGTERM", "SIGINT"\]\)/);
 assert.match(fs.readFileSync("./.dockerignore", "utf8"), /^eggs$/m);
 

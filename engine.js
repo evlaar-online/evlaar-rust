@@ -3,7 +3,8 @@
 const path = require("path");
 
 // Unity keeps the current dedicated server and the GitHub/staging Oxide zips.
-// Ferrite is Steam branch new-engine. Its Oxide zip is a different tree:
+// Ferrite is Steam branch new-engine-release or new-engine-staging. Its Oxide
+// zip is a different tree:
 // patched assemblies in bin/, and the framework in oxide/.oxide.
 // Oxide.Rust.Bootstrap loads oxide/.oxide from the parent of its bin folder.
 const OXIDE_LINUX = {
@@ -12,15 +13,21 @@ const OXIDE_LINUX = {
 	ferrite: "https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite/Oxide.Rust-linux.zip"
 };
 
-// Carbon publishes Ferrite on the moving edge_3.0_build tag. Debug is the full
-// build and Minimal is the smaller one. Unity Carbon builds are in entrypoint-lib.js.
-// Ferrite loads HarmonyMods/Carbon.Ferrite.dll itself, with no Doorstop preload.
+// Carbon publishes Ferrite on the ferrite_new_engine_build tag, Debug only (no
+// Minimal) and built for new-engine-release. Unity Carbon builds are in
+// entrypoint-lib.js. On Ferrite, Carbon starts through its own launcher,
+// RustCarbonDedicated, with the same arguments; RustDedicated stays vanilla.
 const CARBON_FERRITE = {
-	debug: "https://github.com/CarbonCommunity/Carbon/releases/download/edge_3.0_build/Carbon.Linux.Debug.Ferrite.tar.gz",
-	minimal: "https://github.com/CarbonCommunity/Carbon/releases/download/edge_3.0_build/Carbon.Linux.Minimal.Ferrite.tar.gz"
+	url: "https://github.com/CarbonCommunity/Carbon/releases/download/ferrite_new_engine_build/Carbon.Linux.Debug.Ferrite.tar.gz",
+	launcher: "RustCarbonDedicated"
 };
 
-const FERRITE_BRANCH = "new-engine";
+// Ferrite's Steam branches, picked by VERSION: staging, or release otherwise.
+const FERRITE_BRANCHES = {
+	release: "new-engine-release",
+	staging: "new-engine-staging"
+};
+const FERRITE_BRANCH = FERRITE_BRANCHES.release;
 const FERRITE_FRAMEWORK = "oxide-ferrite";
 const FERRITE_OXIDE_DIR = "oxide/.oxide";
 
@@ -57,20 +64,23 @@ function normalizeEngine(value) {
 	return "unity";
 }
 
-// Same branch names the container uses for Unity, with Ferrite forced to new-engine.
-// aux01 is matched before staging because the egg value aux01-staging contains both.
+// VERSION picks the Steam branch (a legacy combined FRAMEWORK such as
+// "oxide-staging" is the fallback). Unity: public or staging. Ferrite:
+// new-engine-release or new-engine-staging. Steam removed the aux branches,
+// so an old aux value now falls through to public or release.
 function resolveServerBranch(env) {
 	const sourceEnv = env || {};
-	if (normalizeEngine(sourceEnv.ENGINE || "unity") === "ferrite") return FERRITE_BRANCH;
-
 	const version = lc(sourceEnv.VERSION);
-	const framework = lc(sourceEnv.FRAMEWORK);
-	const source = version || framework;
-	if (source.includes("aux01") || source.includes("aux1")) return "aux01-staging";
-	if (source.includes("aux02") || source.includes("aux2")) return "aux02";
-	if (source.includes("aux03") || source.includes("aux3")) return "aux03";
-	if (source.includes("staging")) return "staging";
-	return "public";
+	const source = version || lc(sourceEnv.FRAMEWORK);
+	const staging = source.includes("staging") && !/aux/.test(source);
+	if (normalizeEngine(sourceEnv.ENGINE || "unity") === "ferrite") {
+		return staging ? FERRITE_BRANCHES.staging : FERRITE_BRANCHES.release;
+	}
+	return staging ? "staging" : "public";
+}
+
+function isFerriteBranch(branch) {
+	return /^new-engine/.test(lc(branch));
 }
 
 function oxideLinuxUrl(env) {
@@ -138,11 +148,10 @@ function carbonUpdatePlan(env) {
 			skipped: "Framework is " + selectedFrameworkLabel(sourceEnv.FRAMEWORK) + ". This start leaves the Carbon files unchanged."
 		};
 	}
-	const minimal = framework.includes("minimal");
 	return {
 		action: "download",
-		url: minimal ? CARBON_FERRITE.minimal : CARBON_FERRITE.debug,
-		label: minimal ? "Carbon Minimal" : "Carbon"
+		url: CARBON_FERRITE.url,
+		label: "Carbon"
 	};
 }
 
@@ -361,7 +370,7 @@ const INSTALLED_VERSION_FILES = [
 	["Oxide Core", "oxide/.oxide/Oxide.Core.dll"],
 	["Oxide Rust", "oxide/.oxide/Oxide.Rust.dll"],
 	["Oxide Ferrite", "oxide/.oxide/Oxide.Ferrite.dll"],
-	["Carbon", "HarmonyMods/Carbon.Ferrite.dll"]
+	["Carbon", "carbon/managed/Carbon.dll"]
 ];
 
 function describeInstalledVersions(fsImpl, root, names) {
@@ -401,6 +410,8 @@ module.exports = {
 	OXIDE_LINUX,
 	CARBON_FERRITE,
 	FERRITE_BRANCH,
+	FERRITE_BRANCHES,
+	isFerriteBranch,
 	FERRITE_FRAMEWORK,
 	FERRITE_OXIDE_DIR,
 	OXIDE_EXTENSIONS,

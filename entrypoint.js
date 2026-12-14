@@ -229,7 +229,16 @@ async function updateFramework(sel) {
 	await download(pkg.url, archive);
 	await extract(archive, pkg.kind, HOME);
 	fs.rmSync(archive, { force: true });
-	const names = sel.platform === "oxide" ? ["Oxide Core", "Oxide Rust", "Oxide Ferrite"] : ["Carbon"];
+	if (sel.platform === "carbon" && sel.ferrite) {
+		// The earlier Ferrite Carbon loaded itself from HarmonyMods; the current
+		// one starts through its launcher, so the old loader must not load too.
+		const oldLoader = path.join(HOME, "HarmonyMods", "Carbon.Ferrite.dll");
+		if (exists(oldLoader)) {
+			fs.rmSync(oldLoader, { force: true });
+			info("Removed the old Ferrite Carbon loader HarmonyMods/Carbon.Ferrite.dll.");
+		}
+	}
+	const names =sel.platform === "oxide" ? ["Oxide Core", "Oxide Rust", "Oxide Ferrite"] : ["Carbon"];
 	const versions = sel.ferrite ? engine.describeInstalledVersions(fs, HOME, names) : "";
 	info(`${pkg.label} is up to date.${versions ? " " + versions + "." : ""}`);
 }
@@ -282,6 +291,20 @@ function carbonLoaderPrefix(sel) {
 	}
 	warn("libdoorstop.so is missing, so Carbon will not load. Turn Framework Update on to reinstall Carbon.");
 	return "";
+}
+
+// Carbon on Ferrite starts through its own launcher. Without it the server
+// would start vanilla, so say so rather than fail.
+function serverLauncher(sel) {
+	const launcher = lib.serverLauncher(sel);
+	if (launcher === "RustDedicated") return launcher;
+	ensureDedicatedExecutables(fs, [launcher]);
+	if (exists(path.join(HOME, launcher))) {
+		info(`Starting the server through ${launcher}.`);
+		return launcher;
+	}
+	warn(`${launcher} is missing, so Carbon will not load and the server starts vanilla. Turn Framework Update on to install Carbon.`);
+	return "RustDedicated";
 }
 
 function runWrapper(startup) {
@@ -353,7 +376,7 @@ async function main() {
 	if (process.env.LD_LIBRARY_PATH) libPaths.push(process.env.LD_LIBRARY_PATH);
 	process.env.LD_LIBRARY_PATH = libPaths.join(":");
 
-	const startup = carbonLoaderPrefix(sel) + expandStartup();
+	const startup = carbonLoaderPrefix(sel) + lib.withLauncher(expandStartup(), serverLauncher(sel));
 	info(`Startup: ${lib.maskSecrets(startup, [process.env.RCON_PASS])}`);
 	runWrapper(startup);
 }
