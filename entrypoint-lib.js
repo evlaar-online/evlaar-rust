@@ -61,8 +61,8 @@ function validateSelection(sel) {
 	if (/aux/.test(sel.version || "")) {
 		warnings.push(`Steam no longer has the ${sel.version} branch; using ${sel.branch}. Pick Public, Release or Staging in Version.`);
 	}
-	if (sel.platform === "oxide" && ferriteStaging) {
-		errors.push("Oxide has no Ferrite staging build yet. Set Version to Public or Release, or use Carbon or Vanilla.");
+	if (sel.platform !== "vanilla" && !frameworkPackage(sel)) {
+		warnings.push(`There is no ${sel.platform === "oxide" ? "Oxide" : "Carbon"} build for the ${sel.branch} branch; starting with the installed framework files.`);
 	}
 	if (sel.platform === "carbon" && sel.ferrite && sel.minimal) {
 		warnings.push("Carbon has no Minimal build for Ferrite; installing the Debug build.");
@@ -83,7 +83,7 @@ function normalizedFramework(sel) {
 function frameworkPackage(sel) {
 	if (sel.platform === "oxide") {
 		let url = "";
-		if (sel.ferrite) url = engine.OXIDE_LINUX.ferrite;
+		if (sel.ferrite) url = sel.branch === engine.FERRITE_BRANCHES.staging ? engine.OXIDE_LINUX.ferriteStaging : engine.OXIDE_LINUX.ferrite;
 		else if (sel.branch === "staging") url = engine.OXIDE_LINUX.staging;
 		else if (sel.branch === "public") url = engine.OXIDE_LINUX.unity;
 		if (!url) return null;

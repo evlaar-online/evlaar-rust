@@ -10,7 +10,8 @@ const path = require("path");
 const OXIDE_LINUX = {
 	unity: "https://github.com/OxideMod/Oxide.Rust/releases/latest/download/Oxide.Rust-linux.zip",
 	staging: "https://downloads.oxidemod.com/artifacts/Oxide.Rust/staging/Oxide.Rust-linux.zip",
-	ferrite: "https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite/Oxide.Rust-linux.zip"
+	ferrite: "https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite/Oxide.Rust-linux.zip",
+	ferriteStaging: "https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite-staging/Oxide.Rust-linux.zip"
 };
 
 // Carbon publishes Ferrite on the ferrite_new_engine_build tag, Debug only (no
@@ -88,7 +89,7 @@ function oxideLinuxUrl(env) {
 	const framework = lc(sourceEnv.FRAMEWORK);
 	if (!framework.startsWith("oxide")) return "";
 	if (normalizeEngine(sourceEnv.ENGINE) === "ferrite" || framework === FERRITE_FRAMEWORK) {
-		return OXIDE_LINUX.ferrite;
+		return resolveServerBranch(sourceEnv) === FERRITE_BRANCHES.staging ? OXIDE_LINUX.ferriteStaging : OXIDE_LINUX.ferrite;
 	}
 	if (resolveServerBranch(sourceEnv) === "staging") return OXIDE_LINUX.staging;
 	return OXIDE_LINUX.unity;

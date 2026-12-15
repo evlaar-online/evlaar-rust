@@ -173,24 +173,31 @@ async function updateGame(sel, validate) {
 	info(`Updating Rust (${sel.branch} branch) with ${useDepot ? "DepotDownloader" : "SteamCMD"}${validate ? ", validating files" : ""}...`);
 
 	let code;
-	if (useDepot) {
-		const bin = await ensureDepotDownloader();
-		code = await run(bin, lib.depotDownloaderArgs(HOME, sel.branch, validate));
-	} else {
-		const script = await ensureSteamCmd();
-		const args = lib.steamCmdArgs(HOME, sel.branch, validate);
-		code = await run(script, args);
-		// SteamCMD regularly fails its first run after updating itself.
-		if (code !== 0) {
-			warn(`SteamCMD exited with ${code}; retrying once...`);
+	let reason = "";
+	try {
+		if (useDepot) {
+			const bin = await ensureDepotDownloader();
+			code = await run(bin, lib.depotDownloaderArgs(HOME, sel.branch, validate));
+		} else {
+			const script = await ensureSteamCmd();
+			const args = lib.steamCmdArgs(HOME, sel.branch, validate);
 			code = await run(script, args);
+			// SteamCMD regularly fails its first run after updating itself.
+			if (code !== 0) {
+				warn(`SteamCMD exited with ${code}; retrying once...`);
+				code = await run(script, args);
+			}
 		}
+	} catch (err) {
+		// The downloader itself could not be installed; treat it as a failed update.
+		code = 1;
+		reason = err && err.message ? err.message : String(err);
 	}
 	restoreGameExecutables();
 
 	if (code !== 0) {
 		if (exists(path.join(HOME, "RustDedicated"))) {
-			warn(`Game update failed (${code}); starting the installed files.`);
+			warn(`Game update failed (${reason || code}); starting the installed files.`);
 		} else {
 			throw new Error(`game download failed (${code}) and no RustDedicated is installed`);
 		}
@@ -221,13 +228,21 @@ function cleanUpOxide(sel) {
 	fs.rmSync(path.join(MANAGED, "Oxide.References.dll.config"), { force: true });
 }
 
+// A missing build or a failed download never stops the server: it warns and
+// starts with whatever framework files are installed.
 async function updateFramework(sel) {
 	const pkg = lib.frameworkPackage(sel);
 	if (!pkg) return;
 	info(`Updating ${pkg.label}. Downloading and overwriting the installed files...`);
 	const archive = path.join(DOWNLOADS, pkg.file);
-	await download(pkg.url, archive);
-	await extract(archive, pkg.kind, HOME);
+	try {
+		await download(pkg.url, archive);
+		await extract(archive, pkg.kind, HOME);
+	} catch (err) {
+		fs.rmSync(archive, { force: true });
+		warn(`Could not update ${pkg.label} (${err && err.message ? err.message : err}). Starting with the installed framework files.`);
+		return;
+	}
 	fs.rmSync(archive, { force: true });
 	if (sel.platform === "carbon" && sel.ferrite) {
 		// The earlier Ferrite Carbon loaded itself from HarmonyMods; the current
@@ -289,7 +304,7 @@ function carbonLoaderPrefix(sel) {
 		process.env.DOORSTOP_TARGET_ASSEMBLY = path.join(HOME, "carbon", "managed", "Carbon.Preloader.dll");
 		return lib.carbonDoorstopPrefix(HOME);
 	}
-	warn("libdoorstop.so is missing, so Carbon will not load. Turn Framework Update on to reinstall Carbon.");
+	warn("libdoorstop.so is missing, so Carbon will not load. Turn Framework Update on, or check the Carbon download warning above.");
 	return "";
 }
 
@@ -303,7 +318,7 @@ function serverLauncher(sel) {
 		info(`Starting the server through ${launcher}.`);
 		return launcher;
 	}
-	warn(`${launcher} is missing, so Carbon will not load and the server starts vanilla. Turn Framework Update on to install Carbon.`);
+	warn(`${launcher} is missing, so Carbon will not load and the server starts vanilla. Turn Framework Update on, or check the Carbon download warning above.`);
 	return "RustDedicated";
 }
 

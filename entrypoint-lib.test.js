@@ -33,8 +33,20 @@ const check = (env) => lib.validateSelection(sel(env));
 // Steam removed the aux branches: warn and use public/release.
 assert.deepStrictEqual(check({ FRAMEWORK: "oxide", VERSION: "aux02" }).errors, []);
 assert.match(check({ FRAMEWORK: "oxide", VERSION: "aux02" }).warnings.join(" "), /no longer has the aux02 branch; using public/);
-// Oxide has no Ferrite staging build; Carbon warns and installs its release build.
-assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" }).errors.join(" "), /Oxide has no Ferrite staging build/);
+// Oxide has a Ferrite staging build; Carbon warns and installs its release build.
+assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" }), { errors: [], warnings: [] });
+assert.strictEqual(lib.frameworkPackage(sel({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" })).url,
+	"https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite-staging/Oxide.Rust-linux.zip");
+// Nothing in the selection stops the server: no build for a branch is only a warning.
+for (const env of [{ FRAMEWORK: "oxide", VERSION: "aux02" }, { ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" }, { ENGINE: "ferrite", FRAMEWORK: "carbon-minimal", VERSION: "staging" }]) {
+	assert.deepStrictEqual(check(env).errors, [], JSON.stringify(env));
+}
+{
+	const noBuild = lib.validateSelection({ engine: "unity", ferrite: false, platform: "carbon", branch: "aux09", version: "", minimal: false, moddingRoot: "carbon" });
+	assert.deepStrictEqual(noBuild.errors, []);
+	assert.match(noBuild.warnings.join(" "), /no Carbon build for the aux09 branch; starting with the installed framework files/);
+}
+assert.match(fs.readFileSync("./entrypoint.js", "utf8"), /Could not update \$\{pkg\.label\}/);
 assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "public" }), { errors: [], warnings: [] });
 assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).errors, []);
 assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).warnings.join(" "), /made for new-engine-release/);

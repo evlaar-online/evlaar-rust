@@ -55,7 +55,9 @@ for (const [env, branch] of cases) {
 
 assert.strictEqual(engine.oxideLinuxUrl({ ENGINE: "unity", VERSION: "public", FRAMEWORK: "oxide" }), engine.OXIDE_LINUX.unity);
 assert.strictEqual(engine.oxideLinuxUrl({ ENGINE: "unity", VERSION: "staging", FRAMEWORK: "Oxide" }), engine.OXIDE_LINUX.staging);
-assert.strictEqual(engine.oxideLinuxUrl({ ENGINE: "ferrite", VERSION: "staging", FRAMEWORK: "oxide" }), engine.OXIDE_LINUX.ferrite);
+assert.strictEqual(engine.oxideLinuxUrl({ ENGINE: "ferrite", VERSION: "staging", FRAMEWORK: "oxide" }), engine.OXIDE_LINUX.ferriteStaging);
+assert.strictEqual(engine.oxideLinuxUrl({ ENGINE: "ferrite", VERSION: "public", FRAMEWORK: "oxide" }), engine.OXIDE_LINUX.ferrite);
+assert.strictEqual(engine.OXIDE_LINUX.ferriteStaging, "https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite-staging/Oxide.Rust-linux.zip");
 assert.strictEqual(engine.oxideLinuxUrl({ ENGINE: "ferrite", FRAMEWORK: "vanilla" }), "");
 assert.strictEqual(engine.oxideExtensionDirectory("oxide"), "RustDedicated_Data/Managed");
 assert.strictEqual(engine.oxideExtensionDirectory("oxide-staging"), "RustDedicated_Data/Managed");
