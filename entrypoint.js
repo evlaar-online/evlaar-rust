@@ -14,6 +14,8 @@ const { ensureDedicatedExecutables } = require("./wrapper-helpers");
 
 const HOME = "/home/container";
 const DOWNLOADS = path.join(HOME, ".egg-downloads");
+// Which branch the installed game and framework files are for (see lib.branchUpdatePlan).
+const STATE_FILE = path.join(HOME, ".egg-state.json");
 const MANAGED = path.join(HOME, "RustDedicated_Data", "Managed");
 const debug = lib.isOn(process.env.EGG_DEBUG);
 
@@ -198,10 +200,11 @@ async function updateGame(sel, validate) {
 	if (code !== 0) {
 		if (exists(path.join(HOME, "RustDedicated"))) {
 			warn(`Game update failed (${reason || code}); starting the installed files.`);
-		} else {
-			throw new Error(`game download failed (${code}) and no RustDedicated is installed`);
+			return false;
 		}
+		throw new Error(`game download failed (${code}) and no RustDedicated is installed`);
 	}
+	return true;
 }
 
 // ---------------------------------------------------------------- frameworks
@@ -232,7 +235,7 @@ function cleanUpOxide(sel) {
 // starts with whatever framework files are installed.
 async function updateFramework(sel) {
 	const pkg = lib.frameworkPackage(sel);
-	if (!pkg) return;
+	if (!pkg) return false;
 	info(`Updating ${pkg.label}. Downloading and overwriting the installed files...`);
 	const archive = path.join(DOWNLOADS, pkg.file);
 	try {
@@ -241,7 +244,7 @@ async function updateFramework(sel) {
 	} catch (err) {
 		fs.rmSync(archive, { force: true });
 		warn(`Could not update ${pkg.label} (${err && err.message ? err.message : err}). Starting with the installed framework files.`);
-		return;
+		return false;
 	}
 	fs.rmSync(archive, { force: true });
 	if (sel.platform === "carbon" && sel.ferrite) {
@@ -256,6 +259,23 @@ async function updateFramework(sel) {
 	const names =sel.platform === "oxide" ? ["Oxide Core", "Oxide Rust", "Oxide Ferrite"] : ["Carbon"];
 	const versions = sel.ferrite ? engine.describeInstalledVersions(fs, HOME, names) : "";
 	info(`${pkg.label} is up to date.${versions ? " " + versions + "." : ""}`);
+	return true;
+}
+
+function readEggState() {
+	try {
+		return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+function writeEggState(state) {
+	try {
+		fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, "\t") + "\n");
+	} catch (err) {
+		warn(`Could not record the installed branch (${err && err.message ? err.message : err}).`);
+	}
 }
 
 async function syncExtensions(sel) {
@@ -373,17 +393,32 @@ async function main() {
 	const leavingOxide = sel.platform !== "oxide" && !sel.ferrite && oxideFilesInManaged().length > 0;
 	if (leavingOxide) info("Oxide files found while the framework is not Oxide; validating the game to restore its files.");
 
-	if (lib.isOn(process.env.AUTO_UPDATE) || leavingOxide) {
-		await updateGame(sel, lib.isOn(process.env.VALIDATE) || leavingOxide);
+	const state = readEggState();
+	const plan = lib.branchUpdatePlan(state, sel, process.env);
+	const installed = state ? { ...state } : { gameBranch: sel.branch, frameworkBranch: sel.platform !== "vanilla" ? sel.branch : undefined };
+	if (!state) info(`No record of the installed branch yet; treating the installed files as ${sel.branch}.`);
+
+	if (plan.game || leavingOxide) {
+		if (plan.gameSwitched && !lib.isOn(process.env.AUTO_UPDATE)) {
+			info(`Version changed from ${state.gameBranch} to ${sel.branch}; updating the game even though Auto Update is off.`);
+		}
+		if (await updateGame(sel, lib.isOn(process.env.VALIDATE) || leavingOxide)) installed.gameBranch = sel.branch;
 	} else {
 		info("Auto Update is off; starting the installed game files.");
 	}
 	if (leavingOxide) cleanUpOxide(sel);
 
 	if (sel.platform !== "vanilla") {
-		if (lib.isOn(process.env.FRAMEWORK_UPDATE)) await updateFramework(sel);
-		else warn("Framework Update is off; using the installed framework files.");
+		if (plan.framework) {
+			if (plan.frameworkSwitched && !lib.isOn(process.env.FRAMEWORK_UPDATE)) {
+				info(`Version changed from ${state.frameworkBranch} to ${sel.branch}; updating the framework even though Framework Update is off.`);
+			}
+			if (await updateFramework(sel)) installed.frameworkBranch = sel.branch;
+		} else {
+			warn("Framework Update is off; using the installed framework files.");
+		}
 	}
+	writeEggState(installed);
 	await syncExtensions(sel);
 	fs.rmSync(DOWNLOADS, { recursive: true, force: true });
 

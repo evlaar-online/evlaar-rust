@@ -185,7 +185,25 @@ function isSteamDownloadCommand(cmd) {
 	return /(?:^|\/)(?:DepotDownloader|steamcmd(?:\.sh)?)$/i.test(String(cmd || ""));
 }
 
+// A Version (branch) switch must not depend on the update toggles: the installed game and
+// framework still belong to the old branch. The egg records which branch each was last
+// installed for. A server with no record yet adopts its current selection without updating,
+// so the first boot on a new egg can't become an unplanned update on a scheduled wipe.
+function branchUpdatePlan(state, sel, env) {
+	const known = Boolean(state) && typeof state === "object";
+	const hasFramework = sel.platform !== "vanilla";
+	const gameSwitched = known && typeof state.gameBranch === "string" && state.gameBranch !== sel.branch;
+	const frameworkSwitched = known && hasFramework && typeof state.frameworkBranch === "string" && state.frameworkBranch !== sel.branch;
+	return {
+		game: isOn(env.AUTO_UPDATE) || gameSwitched,
+		framework: hasFramework && (isOn(env.FRAMEWORK_UPDATE) || frameworkSwitched),
+		gameSwitched,
+		frameworkSwitched
+	};
+}
+
 module.exports = {
+	branchUpdatePlan,
 	DEPOTDOWNLOADER,
 	RUST_APP_ID,
 	STARTUP_EXPAND_SCRIPT,

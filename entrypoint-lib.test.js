@@ -22,6 +22,33 @@ assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux03" }).branch, "publi
 assert.strictEqual(sel({ FRAMEWORK: "carbon-staging" }).branch, "staging");
 assert.strictEqual(sel({}).platform, "vanilla");
 
+// A Version switch updates game and framework whatever the toggles say.
+{
+	const plan = (state, env) => lib.branchUpdatePlan(state, sel(env), env);
+	const off = { FRAMEWORK: "oxide", VERSION: "staging", AUTO_UPDATE: "0", FRAMEWORK_UPDATE: "0" };
+	assert.deepStrictEqual(plan({ gameBranch: "public", frameworkBranch: "public" }, off),
+		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true });
+	// Same branch, toggles off: nothing.
+	assert.deepStrictEqual(plan({ gameBranch: "staging", frameworkBranch: "staging" }, off),
+		{ game: false, framework: false, gameSwitched: false, frameworkSwitched: false });
+	// No record yet (first boot on this egg): never forced, so a scheduled wipe can't update by surprise.
+	assert.deepStrictEqual(plan(null, off), { game: false, framework: false, gameSwitched: false, frameworkSwitched: false });
+	assert.deepStrictEqual(plan({}, off), { game: false, framework: false, gameSwitched: false, frameworkSwitched: false });
+	// Toggles on still update on the same branch.
+	assert.deepStrictEqual(plan({ gameBranch: "staging", frameworkBranch: "staging" }, { ...off, AUTO_UPDATE: "1", FRAMEWORK_UPDATE: "1" }),
+		{ game: true, framework: true, gameSwitched: false, frameworkSwitched: false });
+	// A failed framework update earlier leaves frameworkBranch behind: only the framework is retried.
+	assert.deepStrictEqual(plan({ gameBranch: "staging", frameworkBranch: "public" }, off),
+		{ game: false, framework: true, gameSwitched: false, frameworkSwitched: true });
+	// Ferrite release -> staging.
+	const fer = { ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" };
+	assert.deepStrictEqual(plan({ gameBranch: "new-engine-release", frameworkBranch: "new-engine-release" }, fer),
+		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true });
+	// Vanilla has no framework to update.
+	assert.deepStrictEqual(plan({ gameBranch: "public" }, { FRAMEWORK: "vanilla", VERSION: "staging" }),
+		{ game: true, framework: false, gameSwitched: true, frameworkSwitched: false });
+}
+
 // FRAMEWORK as the startup line and wrapper see it.
 assert.strictEqual(lib.normalizedFramework(sel({ FRAMEWORK: "Carbon-Minimal" })), "carbon-minimal");
 assert.strictEqual(lib.normalizedFramework(sel({ FRAMEWORK: "OXIDE" })), "oxide");
