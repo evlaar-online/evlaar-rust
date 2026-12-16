@@ -252,7 +252,7 @@
         },
         {
             "name": "Auto Update",
-            "description": "Determines if the server with automatically update on start.",
+            "description": "Update the Rust game files from Steam on each start (the branch set in Version). When off, the installed files are used; changing Version still updates once.",
             "env_variable": "AUTO_UPDATE",
             "default_value": "1",
             "user_viewable": true,
@@ -312,7 +312,7 @@
         },
         {
             "name": "Framework Update",
-            "description": "Disable installation / update of any chosen framework.",
+            "description": "Install or update the chosen framework (Oxide or Carbon) on each start. When off, the installed framework files are used; changing Framework still installs once. Keep this on with Auto Update so the framework matches the game build.",
             "env_variable": "FRAMEWORK_UPDATE",
             "default_value": "1",
             "user_viewable": true,
