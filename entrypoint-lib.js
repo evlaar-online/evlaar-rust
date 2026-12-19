@@ -185,25 +185,41 @@ function isSteamDownloadCommand(cmd) {
 	return /(?:^|\/)(?:DepotDownloader|steamcmd(?:\.sh)?)$/i.test(String(cmd || ""));
 }
 
-// A Version (branch) switch must not depend on the update toggles: the installed game and
-// framework still belong to the old branch. The egg records which branch each was last
-// installed for. A server with no record yet adopts its current selection without updating,
+// A Version (branch) or Framework switch must not depend on the update toggles: the
+// installed files still belong to the old choice. The egg records the branch each was last
+// installed for, and which framework it was. A server with no record yet adopts its current selection without updating,
 // so the first boot on a new egg can't become an unplanned update on a scheduled wipe.
 function branchUpdatePlan(state, sel, env) {
 	const known = Boolean(state) && typeof state === "object";
 	const hasFramework = sel.platform !== "vanilla";
 	const gameSwitched = known && typeof state.gameBranch === "string" && state.gameBranch !== sel.branch;
 	const frameworkSwitched = known && hasFramework && typeof state.frameworkBranch === "string" && state.frameworkBranch !== sel.branch;
+	const frameworkChanged = known && hasFramework && typeof state.framework === "string" && state.framework !== normalizedFramework(sel);
 	return {
 		game: isOn(env.AUTO_UPDATE) || gameSwitched,
-		framework: hasFramework && (isOn(env.FRAMEWORK_UPDATE) || frameworkSwitched),
+		framework: hasFramework && (isOn(env.FRAMEWORK_UPDATE) || frameworkSwitched || frameworkChanged),
 		gameSwitched,
-		frameworkSwitched
+		frameworkSwitched,
+		frameworkChanged
 	};
+}
+
+// The record to carry into this start, before any update succeeds. Anything not recorded
+// yet is taken to match the current selection; a known older value stays until its update
+// works, so a failed download is retried on the next start.
+function startingState(state, sel) {
+	const hasFramework = sel.platform !== "vanilla";
+	const installed = state && typeof state === "object"
+		? { ...state }
+		: { gameBranch: sel.branch, frameworkBranch: hasFramework ? sel.branch : undefined };
+	// Vanilla installs nothing, so record it now; going back to a framework then installs it.
+	if (!hasFramework || typeof installed.framework !== "string") installed.framework = normalizedFramework(sel);
+	return installed;
 }
 
 module.exports = {
 	branchUpdatePlan,
+	startingState,
 	DEPOTDOWNLOADER,
 	RUST_APP_ID,
 	STARTUP_EXPAND_SCRIPT,

@@ -395,7 +395,8 @@ async function main() {
 
 	const state = readEggState();
 	const plan = lib.branchUpdatePlan(state, sel, process.env);
-	const installed = state ? { ...state } : { gameBranch: sel.branch, frameworkBranch: sel.platform !== "vanilla" ? sel.branch : undefined };
+	const installedFramework = lib.normalizedFramework(sel);
+	const installed = lib.startingState(state, sel);
 	if (!state) info(`No record of the installed branch yet; treating the installed files as ${sel.branch}.`);
 
 	if (plan.game || leavingOxide) {
@@ -410,10 +411,15 @@ async function main() {
 
 	if (sel.platform !== "vanilla") {
 		if (plan.framework) {
-			if (plan.frameworkSwitched && !lib.isOn(process.env.FRAMEWORK_UPDATE)) {
+			if (plan.frameworkChanged && !lib.isOn(process.env.FRAMEWORK_UPDATE)) {
+				info(`Framework changed from ${state.framework} to ${installedFramework}; installing it even though Framework Update is off.`);
+			} else if (plan.frameworkSwitched && !lib.isOn(process.env.FRAMEWORK_UPDATE)) {
 				info(`Version changed from ${state.frameworkBranch} to ${sel.branch}; updating the framework even though Framework Update is off.`);
 			}
-			if (await updateFramework(sel)) installed.frameworkBranch = sel.branch;
+			if (await updateFramework(sel)) {
+				installed.frameworkBranch = sel.branch;
+				installed.framework = installedFramework;
+			}
 		} else {
 			warn("Framework Update is off; using the installed framework files.");
 		}

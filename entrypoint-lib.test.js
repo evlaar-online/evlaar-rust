@@ -27,26 +27,52 @@ assert.strictEqual(sel({}).platform, "vanilla");
 	const plan = (state, env) => lib.branchUpdatePlan(state, sel(env), env);
 	const off = { FRAMEWORK: "oxide", VERSION: "staging", AUTO_UPDATE: "0", FRAMEWORK_UPDATE: "0" };
 	assert.deepStrictEqual(plan({ gameBranch: "public", frameworkBranch: "public" }, off),
-		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true });
+		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true, frameworkChanged: false });
 	// Same branch, toggles off: nothing.
 	assert.deepStrictEqual(plan({ gameBranch: "staging", frameworkBranch: "staging" }, off),
-		{ game: false, framework: false, gameSwitched: false, frameworkSwitched: false });
+		{ game: false, framework: false, gameSwitched: false, frameworkSwitched: false, frameworkChanged: false });
 	// No record yet (first boot on this egg): never forced, so a scheduled wipe can't update by surprise.
-	assert.deepStrictEqual(plan(null, off), { game: false, framework: false, gameSwitched: false, frameworkSwitched: false });
-	assert.deepStrictEqual(plan({}, off), { game: false, framework: false, gameSwitched: false, frameworkSwitched: false });
+	assert.deepStrictEqual(plan(null, off), { game: false, framework: false, gameSwitched: false, frameworkSwitched: false, frameworkChanged: false });
+	assert.deepStrictEqual(plan({}, off), { game: false, framework: false, gameSwitched: false, frameworkSwitched: false, frameworkChanged: false });
 	// Toggles on still update on the same branch.
 	assert.deepStrictEqual(plan({ gameBranch: "staging", frameworkBranch: "staging" }, { ...off, AUTO_UPDATE: "1", FRAMEWORK_UPDATE: "1" }),
-		{ game: true, framework: true, gameSwitched: false, frameworkSwitched: false });
+		{ game: true, framework: true, gameSwitched: false, frameworkSwitched: false, frameworkChanged: false });
 	// A failed framework update earlier leaves frameworkBranch behind: only the framework is retried.
 	assert.deepStrictEqual(plan({ gameBranch: "staging", frameworkBranch: "public" }, off),
-		{ game: false, framework: true, gameSwitched: false, frameworkSwitched: true });
+		{ game: false, framework: true, gameSwitched: false, frameworkSwitched: true, frameworkChanged: false });
 	// Ferrite release -> staging.
 	const fer = { ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" };
 	assert.deepStrictEqual(plan({ gameBranch: "new-engine-release", frameworkBranch: "new-engine-release" }, fer),
-		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true });
+		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true, frameworkChanged: false });
 	// Vanilla has no framework to update.
 	assert.deepStrictEqual(plan({ gameBranch: "public" }, { FRAMEWORK: "vanilla", VERSION: "staging" }),
-		{ game: true, framework: false, gameSwitched: true, frameworkSwitched: false });
+		{ game: true, framework: false, gameSwitched: true, frameworkSwitched: false, frameworkChanged: false });
+}
+
+// A Framework switch on the same branch installs the new framework once, whatever the toggle says.
+{
+	const env = (FRAMEWORK, extra) => ({ FRAMEWORK, VERSION: "public", AUTO_UPDATE: "0", FRAMEWORK_UPDATE: "0", ...extra });
+	const plan = (state, e) => lib.branchUpdatePlan(state, sel(e), e);
+	const start = (state, e) => lib.startingState(state, sel(e));
+	const on = (framework) => ({ gameBranch: "public", frameworkBranch: "public", framework });
+	assert.deepStrictEqual(plan(on("carbon"), env("oxide")),
+		{ game: false, framework: true, gameSwitched: false, frameworkSwitched: false, frameworkChanged: true });
+	assert.strictEqual(plan(on("carbon"), env("carbon-minimal")).framework, true);
+	assert.strictEqual(plan(on("oxide"), env("oxide")).framework, false);
+	// Until the install succeeds the old framework stays recorded, so it is retried.
+	assert.strictEqual(start(on("carbon"), env("oxide")).framework, "carbon");
+	// Records from before the framework was stored adopt the current one without updating.
+	const old = { gameBranch: "public", frameworkBranch: "public" };
+	assert.strictEqual(plan(old, env("oxide")).framework, false);
+	assert.deepStrictEqual(start(old, env("oxide")), on("oxide"));
+	assert.deepStrictEqual(start(null, env("oxide")), on("oxide"));
+	// Oxide -> Vanilla -> Oxide: Vanilla removed the Oxide files, so they are installed again.
+	const vanilla = start(on("oxide"), env("vanilla"));
+	assert.strictEqual(plan(on("oxide"), env("vanilla")).framework, false);
+	assert.strictEqual(vanilla.framework, "vanilla");
+	assert.strictEqual(plan(vanilla, env("oxide")).framework, true);
+	// A server first started as Vanilla installs a framework chosen later.
+	assert.strictEqual(plan(start(null, env("vanilla")), env("carbon")).framework, true);
 }
 
 // FRAMEWORK as the startup line and wrapper see it.
