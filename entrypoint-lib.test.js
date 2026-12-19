@@ -12,10 +12,10 @@ assert.deepStrictEqual(sel({ ENGINE: "unity", FRAMEWORK: "carbon-minimal", VERSI
 	engine: "unity", ferrite: false, platform: "carbon", branch: "staging", version: "staging", minimal: true, moddingRoot: "carbon"
 });
 assert.deepStrictEqual(sel({ ENGINE: "Ferrite", FRAMEWORK: "Oxide", VERSION: "Public" }), {
-	engine: "ferrite", ferrite: true, platform: "oxide", branch: "new-engine-release", version: "public", minimal: false, moddingRoot: "oxide"
+	engine: "ferrite", ferrite: true, platform: "oxide", branch: "new-engine", version: "public", minimal: false, moddingRoot: "oxide"
 });
 assert.strictEqual(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).branch, "new-engine-staging");
-assert.strictEqual(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "release" }).branch, "new-engine-release");
+assert.strictEqual(sel({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "release" }).branch, "new-engine");
 assert.strictEqual(sel({ FRAMEWORK: "vanilla", VERSION: "public" }).moddingRoot, "");
 assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux01-staging" }).branch, "public");
 assert.strictEqual(sel({ FRAMEWORK: "carbon", VERSION: "aux03" }).branch, "public");
@@ -42,7 +42,7 @@ assert.strictEqual(sel({}).platform, "vanilla");
 		{ game: false, framework: true, gameSwitched: false, frameworkSwitched: true, frameworkChanged: false });
 	// Ferrite release -> staging.
 	const fer = { ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" };
-	assert.deepStrictEqual(plan({ gameBranch: "new-engine-release", frameworkBranch: "new-engine-release" }, fer),
+	assert.deepStrictEqual(plan({ gameBranch: "new-engine", frameworkBranch: "new-engine" }, fer),
 		{ game: true, framework: true, gameSwitched: true, frameworkSwitched: true, frameworkChanged: false });
 	// Vanilla has no framework to update.
 	assert.deepStrictEqual(plan({ gameBranch: "public" }, { FRAMEWORK: "vanilla", VERSION: "staging" }),
@@ -90,6 +90,13 @@ assert.match(check({ FRAMEWORK: "oxide", VERSION: "aux02" }).warnings.join(" "),
 assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" }), { errors: [], warnings: [] });
 assert.strictEqual(lib.frameworkPackage(sel({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" })).url,
 	"https://downloads.oxidemod.com/artifacts/Oxide.Rust/ferrite-staging/Oxide.Rust-linux.zip");
+// Oxide replaces Assembly-CSharp.dll, so each Steam branch needs the Oxide build made for it:
+// new-engine <-> ferrite, new-engine-staging <-> ferrite-staging. A wrong pair crashes at boot.
+for (const [VERSION, branch, build] of [["public", "new-engine", "ferrite"], ["release", "new-engine", "ferrite"], ["staging", "new-engine-staging", "ferrite-staging"]]) {
+	const pair = sel({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION });
+	assert.strictEqual(pair.branch, branch);
+	assert.strictEqual(lib.frameworkPackage(pair).url, `https://downloads.oxidemod.com/artifacts/Oxide.Rust/${build}/Oxide.Rust-linux.zip`);
+}
 // Nothing in the selection stops the server: no build for a branch is only a warning.
 for (const env of [{ FRAMEWORK: "oxide", VERSION: "aux02" }, { ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "staging" }, { ENGINE: "ferrite", FRAMEWORK: "carbon-minimal", VERSION: "staging" }]) {
 	assert.deepStrictEqual(check(env).errors, [], JSON.stringify(env));
@@ -102,7 +109,7 @@ for (const env of [{ FRAMEWORK: "oxide", VERSION: "aux02" }, { ENGINE: "ferrite"
 assert.match(fs.readFileSync("./entrypoint.js", "utf8"), /Could not update \$\{pkg\.label\}/);
 assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "oxide", VERSION: "public" }), { errors: [], warnings: [] });
 assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).errors, []);
-assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).warnings.join(" "), /made for new-engine-release/);
+assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "staging" }).warnings.join(" "), /made for new-engine/);
 assert.match(check({ ENGINE: "ferrite", FRAMEWORK: "carbon-minimal", VERSION: "public" }).warnings.join(" "), /no Minimal build for Ferrite/);
 assert.deepStrictEqual(check({ ENGINE: "ferrite", FRAMEWORK: "carbon", VERSION: "public" }), { errors: [], warnings: [] });
 assert.deepStrictEqual(check({ FRAMEWORK: "oxide", VERSION: "staging" }), { errors: [], warnings: [] });

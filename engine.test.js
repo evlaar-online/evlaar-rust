@@ -35,11 +35,11 @@ const eggs = fs.readdirSync("eggs").filter((name) => name.endsWith(".json")).map
 assert.ok(eggs.length > 0);
 
 const cases = [
-	[{ ENGINE: "ferrite", VERSION: "public", FRAMEWORK: "oxide" }, "new-engine-release"],
-	[{ ENGINE: "ferrite", VERSION: "release", FRAMEWORK: "carbon" }, "new-engine-release"],
+	[{ ENGINE: "ferrite", VERSION: "public", FRAMEWORK: "oxide" }, "new-engine"],
+	[{ ENGINE: "ferrite", VERSION: "release", FRAMEWORK: "carbon" }, "new-engine"],
 	[{ ENGINE: "Ferrite", VERSION: "staging", FRAMEWORK: "carbon" }, "new-engine-staging"],
-	[{ ENGINE: "new-engine", VERSION: "public", FRAMEWORK: "vanilla" }, "new-engine-release"],
-	[{ ENGINE: "ferrite", VERSION: "aux01-staging", FRAMEWORK: "carbon" }, "new-engine-release"],
+	[{ ENGINE: "new-engine", VERSION: "public", FRAMEWORK: "vanilla" }, "new-engine"],
+	[{ ENGINE: "ferrite", VERSION: "aux01-staging", FRAMEWORK: "carbon" }, "new-engine"],
 	[{ ENGINE: "unity", VERSION: "public", FRAMEWORK: "carbon" }, "public"],
 	[{ ENGINE: "unity", VERSION: "release", FRAMEWORK: "oxide" }, "public"],
 	[{ ENGINE: "unity", VERSION: "staging", FRAMEWORK: "oxide" }, "staging"],
@@ -201,9 +201,9 @@ for (const eggName of eggs) {
 		assert.strictEqual(result.stdout, branch, eggName + " " + JSON.stringify(env));
 	}
 
-	const carbon = bash(guard + "\nBRANCH=new-engine-release; FRAMEWORK=Carbon-Minimal; reject_unsupported_engine", {});
+	const carbon = bash(guard + "\nBRANCH=new-engine; FRAMEWORK=Carbon-Minimal; reject_unsupported_engine", {});
 	assert.strictEqual(carbon.status, 0, carbon.stderr + carbon.stdout);
-	const oxideOk = bash(guard + "\nBRANCH=new-engine-release; FRAMEWORK=oxide; reject_unsupported_engine", {});
+	const oxideOk = bash(guard + "\nBRANCH=new-engine; FRAMEWORK=oxide; reject_unsupported_engine", {});
 	assert.strictEqual(oxideOk.status, 0, oxideOk.stderr);
 
 	assert.match(script, /quiet_download/);
@@ -237,7 +237,7 @@ for (const eggName of eggs) {
 	assert.ok(engineVar, eggName);
 	assert.strictEqual(engineVar.default_value, "unity");
 	assertChoiceRule(engineVar.rules, ["unity", "ferrite"]);
-	assert.match(engineVar.description, /new-engine-release/);
+	assert.match(engineVar.description, /new-engine/);
 	assert.match(engineVar.description, /new-engine-staging/);
 	assert.match(engineVar.description, /Oxide/);
 	const frameworkVar = egg.variables.find((variable) => variable.env_variable === "FRAMEWORK");

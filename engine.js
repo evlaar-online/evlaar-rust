@@ -3,7 +3,7 @@
 const path = require("path");
 
 // Unity keeps the current dedicated server and the GitHub/staging Oxide zips.
-// Ferrite is Steam branch new-engine-release or new-engine-staging. Its Oxide
+// Ferrite is Steam branch new-engine or new-engine-staging. Its Oxide
 // zip is a different tree:
 // patched assemblies in bin/, and the framework in oxide/.oxide.
 // Oxide.Rust.Bootstrap loads oxide/.oxide from the parent of its bin folder.
@@ -15,7 +15,7 @@ const OXIDE_LINUX = {
 };
 
 // Carbon publishes Ferrite on the ferrite_new_engine_build tag, Debug only (no
-// Minimal) and built for new-engine-release. Unity Carbon builds are in
+// Minimal) and built for new-engine. Unity Carbon builds are in
 // entrypoint-lib.js. On Ferrite, Carbon starts through its own launcher,
 // RustCarbonDedicated, with the same arguments; RustDedicated stays vanilla.
 const CARBON_FERRITE = {
@@ -25,7 +25,7 @@ const CARBON_FERRITE = {
 
 // Ferrite's Steam branches, picked by VERSION: staging, or release otherwise.
 const FERRITE_BRANCHES = {
-	release: "new-engine-release",
+	release: "new-engine",
 	staging: "new-engine-staging"
 };
 const FERRITE_BRANCH = FERRITE_BRANCHES.release;
@@ -67,7 +67,7 @@ function normalizeEngine(value) {
 
 // VERSION picks the Steam branch (a legacy combined FRAMEWORK such as
 // "oxide-staging" is the fallback). Unity: public or staging. Ferrite:
-// new-engine-release or new-engine-staging. Steam removed the aux branches,
+// new-engine or new-engine-staging. Steam removed the aux branches,
 // so an old aux value now falls through to public or release.
 function resolveServerBranch(env) {
 	const sourceEnv = env || {};
