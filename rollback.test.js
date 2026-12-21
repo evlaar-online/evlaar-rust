@@ -150,4 +150,80 @@ assert.strictEqual(rollback.buildIds({ 258554: "2", 258552: "1" }), "1,2");
 	assert.deepStrictEqual(rollback.frameworkChanges(home, stage), { changed: ["oxide/.oxide/Oxide.Rust.dll"], added: ["bin/Oxide.Rust.Bootstrap.dll"] });
 }
 
+// Rust updates but the framework lags, so the server never starts; the framework
+// catches up a start later. The saved copy must keep the old Rust with the old
+// framework, not get replaced by a copy holding new Rust with old framework.
+{
+	const home = tmp();
+	write(home, "bin/Assembly-CSharp.dll", "rust 1 + oxide 1");
+	write(home, "bin/Rust.Data.dll", "rust 1");
+	write(home, "oxide/.oxide/Oxide.Rust.dll", "oxide 1");
+	// Start 1: Rust 2 arrives; Oxide is unchanged.
+	let snap = rollback.beginSnapshot(home);
+	snap.keepAll(["bin/Assembly-CSharp.dll", "bin/Rust.Data.dll"]);
+	snap.markAdded(["bin/NewInRust2.dll"]);
+	snap.commit({ created: "start 1", record: { unproven: false } });
+	write(home, "bin/Assembly-CSharp.dll", "rust 2 + oxide 1");
+	write(home, "bin/Rust.Data.dll", "rust 2");
+	write(home, "bin/NewInRust2.dll", "rust 2");
+	rollback.writeRecord(home, { unproven: true });
+	rollback.clearStarted(home);
+	assert.strictEqual(rollback.hasStarted(home, rollback.readRecord(home)), false);
+	// Start 2: Oxide 2 arrives before the server ever started.
+	snap = rollback.beginSnapshot(home, { extend: true });
+	assert.ok(snap.extending);
+	assert.strictEqual(snap.savedCreated, "start 1");
+	snap.keepAll(["bin/Assembly-CSharp.dll", "oxide/.oxide/Oxide.Rust.dll", "bin/NewInRust2.dll"]);
+	snap.markAdded(["oxide/.oxide/NewInOxide2.dll", "bin/NewInRust2.dll"]);
+	assert.strictEqual(snap.fileCount, 1);
+	snap.commit({ created: "start 2" });
+	write(home, "bin/Assembly-CSharp.dll", "rust 2 + oxide 2");
+	write(home, "oxide/.oxide/Oxide.Rust.dll", "oxide 2");
+	write(home, "oxide/.oxide/NewInOxide2.dll", "oxide 2");
+	const meta = rollback.restore(home);
+	assert.strictEqual(meta.created, "start 1");
+	assert.deepStrictEqual(meta.extended, ["start 2"]);
+	assert.strictEqual(read(home, "bin/Assembly-CSharp.dll"), "rust 1 + oxide 1");
+	assert.strictEqual(read(home, "bin/Rust.Data.dll"), "rust 1");
+	assert.strictEqual(read(home, "oxide/.oxide/Oxide.Rust.dll"), "oxide 1");
+	assert.ok(!has(home, "bin/NewInRust2.dll") && !has(home, "oxide/.oxide/NewInOxide2.dll"));
+	assert.ok(has(home, "oxide/.oxide") && has(home, "bin"), "folders that still hold files stay");
+	assert.deepStrictEqual(rollback.readRecord(home), { unproven: false });
+}
+
+// Folders that only the update created are removed with its files.
+{
+	const home = tmp();
+	write(home, "bin/a.dll", "v1");
+	const snap = rollback.beginSnapshot(home);
+	snap.keep("bin/a.dll");
+	snap.markAdded(["carbon/managed/Carbon.dll", "carbon/native/x.so", "bin/new.dll"]);
+	snap.commit({ created: "c" });
+	write(home, "bin/a.dll", "v2");
+	write(home, "carbon/managed/Carbon.dll", "c");
+	write(home, "carbon/native/x.so", "c");
+	write(home, "bin/new.dll", "n");
+	rollback.restore(home);
+	assert.ok(!has(home, "carbon"), "carbon/ held only added files");
+	assert.strictEqual(read(home, "bin/a.dll"), "v1");
+	assert.ok(fs.existsSync(home), "the server folder itself stays");
+}
+
+// Started: the wrapper's marker, from "Server startup complete" on either engine.
+{
+	const home = tmp();
+	assert.strictEqual(rollback.hasStarted(home, {}), true, "a build from before this record counts as started");
+	assert.strictEqual(rollback.hasStarted(home, { unproven: true }), false);
+	rollback.markStarted(home);
+	assert.strictEqual(rollback.hasStarted(home, { unproven: true }), true);
+	rollback.clearStarted(home);
+	assert.strictEqual(rollback.hasStarted(home, { unproven: true }), false);
+	assert.ok(rollback.isStartupCompleteLine("Server startup complete"));
+	assert.ok(rollback.isStartupCompleteLine("21-12-2026 09:46:22 Server startup complete"));
+	assert.ok(!rollback.isStartupCompleteLine("Server startup completed"));
+	assert.ok(!rollback.isStartupCompleteLine("Server startup"));
+	// With extend but nothing saved, a snapshot behaves as a normal one.
+	assert.strictEqual(rollback.beginSnapshot(home, { extend: true }).extending, false);
+}
+
 console.log("rollback tests passed");

@@ -391,8 +391,10 @@ function startRollbackCopy(sel) {
 	const installed = exists(path.join(HOME, "RustDedicated"));
 	try {
 		const before = rollback.readRecord(HOME);
+		// The installed build never started: keep the saved pair and add to it.
+		const extend = installed && !rollback.hasStarted(HOME, before) && Boolean(rollback.savedMeta(HOME));
 		return {
-			snap: installed ? rollback.beginSnapshot(HOME) : null,
+			snap: installed ? rollback.beginSnapshot(HOME, { extend }) : null,
 			before,
 			record: { ...before },
 			state: readEggState(),
@@ -408,16 +410,27 @@ function startRollbackCopy(sel) {
 function finishRollbackCopy(rb) {
 	if (!rb) return;
 	try {
+		const record = { ...rb.record };
 		if (!rb.snap) {
 			// First install: nothing to keep.
+		} else if (rb.changed && rb.snap.extending) {
+			rb.snap.commit({ created: new Date().toISOString() });
+			info(`The installed build never finished starting, so Roll Back keeps the build from before ${rb.snap.savedCreated} and adds this update's ${rb.snap.fileCount} replaced and ${rb.snap.addedCount} new files to it.`);
 		} else if (rb.changed && rb.snap.fileCount + rb.snap.addedCount > 0) {
-			rb.snap.commit({ created: new Date().toISOString(), state: rb.state, record: rb.before, versions: rb.versions });
+			rb.snap.commit({ created: new Date().toISOString(), state: rb.state, record: { ...rb.before, unproven: false }, versions: rb.versions });
 			const mb = Math.max(1, Math.round(rb.snap.bytes / 1048576));
 			info(`Kept the previous build for Roll Back: ${rb.snap.fileCount} files (${mb} MB), and ${rb.snap.addedCount} new files to remove.`);
 		} else {
 			rb.snap.discard();
 		}
-		rollback.writeRecord(HOME, rb.record);
+		if (rb.changed) {
+			// The new build counts as working once the game says it started.
+			record.unproven = true;
+			rollback.clearStarted(HOME);
+		} else if (record.unproven && rollback.hasStarted(HOME, record)) {
+			record.unproven = false;
+		}
+		rollback.writeRecord(HOME, record);
 	} catch (err) {
 		warn(`Could not save the Roll Back copy (${err && err.message ? err.message : err}).`);
 	}

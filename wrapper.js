@@ -26,6 +26,7 @@ const {
 	isUnityFilenameTrailer,
 	stripTerminalControls
 } = require("./wrapper-helpers");
+const rollback = require("./rollback");
 
 // Every line that reaches the wrapper gets one DD-MM-YYYY HH:MM:SS prefix.
 // That same line is printed to the panel and, when LOG_FILE is set, appended to the file.
@@ -245,8 +246,14 @@ if (_monoLogging) {
     }
 }
 
+// Roll Back keeps a build only once it has started; see rollback.js.
+let startupMarked = false;
 function observeGameLine(line) {
 	if (carbonRestartRequested(line)) carbonRestart.requested = true;
+	if (!startupMarked && rollback.isStartupCompleteLine(line)) {
+		startupMarked = true;
+		rollback.markStarted("/home/container");
+	}
 }
 
 // Stdout supplies the player log. Stderr is a separate source so an identical

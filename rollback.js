@@ -9,6 +9,12 @@
 //
 // Steam will not serve an older build anonymously, and Oxide's Ferrite downloads
 // only point at the latest build, so this local copy is the only way back.
+//
+// The copy is meant to hold a Rust and framework pair that worked together. The
+// wrapper marks the installed build as started when the game prints "Server
+// startup complete". An update that arrives while the installed build has never
+// started adds to the saved copy instead of replacing it: Rust updated and the
+// framework caught up a start later, and Roll Back must go back past both.
 
 const fs = require("fs");
 const path = require("path");
@@ -18,6 +24,7 @@ const SAVED_DIR = ".egg-rollback";
 const PENDING_DIR = ".egg-rollback-pending";
 const RECORD_FILE = ".egg-installed.json";
 const HASH_CACHE_FILE = ".egg-hashes.json";
+const STARTED_FILE = ".egg-started.json";
 // The downloaders' own record of the installed build. Restored with the files so
 // the next update knows the older build is what is installed.
 const STEAM_RECORDS = [".DepotDownloader", "steamapps/appmanifest_258550.acf"];
@@ -169,8 +176,10 @@ function copyEntry(src, dst) {
 	fs.chmodSync(dst, stat.mode & 0o7777);
 }
 
-// Collects the current copies of files an update is about to change.
-function beginSnapshot(home) {
+// Collects the current copies of files an update is about to change. With
+// extend, the saved copy stays: files it already holds keep their older copy,
+// and only files it has no copy of are added to it.
+function beginSnapshot(home, options = {}) {
 	const root = path.join(home, PENDING_DIR);
 	const filesDir = path.join(root, "files");
 	fs.rmSync(root, { recursive: true, force: true });
@@ -178,10 +187,13 @@ function beginSnapshot(home) {
 	const kept = new Set();
 	const added = new Set();
 	let bytes = 0;
+	const base = options.extend ? savedMeta(home) : null;
+	const baseFiles = new Set(base ? listFiles(path.join(home, SAVED_DIR, "files")) : []);
+	const baseAdded = new Set(base ? base.added || [] : []);
 
 	function keep(relPath) {
 		const rel = safeRelative(relPath);
-		if (!rel || kept.has(rel) || added.has(rel)) return;
+		if (!rel || kept.has(rel) || added.has(rel) || baseFiles.has(rel) || baseAdded.has(rel)) return;
 		const src = path.join(home, rel);
 		const stat = lstat(src);
 		if (!stat) {
@@ -203,17 +215,30 @@ function beginSnapshot(home) {
 		markAdded(list) {
 			for (const relPath of list || []) {
 				const rel = safeRelative(relPath);
-				if (rel && !kept.has(rel)) added.add(rel);
+				if (rel && !kept.has(rel) && !baseFiles.has(rel) && !baseAdded.has(rel)) added.add(rel);
 			}
 		},
 		keepSteamRecords() { for (const rel of STEAM_RECORDS) if (lstat(path.join(home, rel))) keep(rel); },
 		get fileCount() { return kept.size; },
 		get addedCount() { return added.size; },
 		get bytes() { return bytes; },
-		// Replaces the saved build with this one.
+		get extending() { return Boolean(base); },
+		get savedCreated() { return base ? base.created : ""; },
+		// Replaces the saved build with this one, or with extend adds to it.
 		commit(meta) {
-			writeJson(path.join(root, "meta.json"), { ...meta, added: [...added].sort() });
 			const saved = path.join(home, SAVED_DIR);
+			if (base) {
+				for (const rel of kept) {
+					const dst = path.join(saved, "files", rel);
+					fs.mkdirSync(path.dirname(dst), { recursive: true });
+					fs.renameSync(path.join(filesDir, rel), dst);
+				}
+				const extended = [...(base.extended || []), meta.created].filter(Boolean);
+				writeJson(path.join(saved, "meta.json"), { ...base, extended, added: [...new Set([...baseAdded, ...added])].sort() });
+				fs.rmSync(root, { recursive: true, force: true });
+				return;
+			}
+			writeJson(path.join(root, "meta.json"), { ...meta, added: [...added].sort() });
 			fs.rmSync(saved, { recursive: true, force: true });
 			fs.renameSync(root, saved);
 		},
@@ -244,12 +269,37 @@ function restore(home) {
 			fs.rmSync(target, { force: true });
 			removed++;
 		}
+		// Folders the update created and that are now empty go too.
+		for (let dir = path.dirname(target); dir.startsWith(home + path.sep); dir = path.dirname(dir)) {
+			try { fs.rmdirSync(dir); } catch (e) { break; }
+		}
 	}
 	if (meta.record) writeJson(path.join(home, RECORD_FILE), meta.record);
 	else fs.rmSync(path.join(home, RECORD_FILE), { force: true });
+	clearStarted(home);
 	fs.rmSync(path.join(home, HASH_CACHE_FILE), { force: true });
 	fs.rmSync(saved, { recursive: true, force: true });
 	return { ...meta, restoredFiles: restored.length, removedFiles: removed };
+}
+
+// The game printed this once the server is up. Unity and Ferrite both print it.
+function isStartupCompleteLine(line) {
+	return /\bServer startup complete\b/.test(String(line || ""));
+}
+
+// Written by the wrapper: the installed build reached "Server startup complete".
+function markStarted(home) {
+	try { writeJson(path.join(home, STARTED_FILE), { at: new Date().toISOString() }); } catch (e) {}
+}
+
+function clearStarted(home) {
+	fs.rmSync(path.join(home, STARTED_FILE), { force: true });
+}
+
+// Whether the installed build has started since it was installed. A build from
+// before the egg kept this record counts as started.
+function hasStarted(home, record) {
+	return !(record && record.unproven) || Boolean(lstat(path.join(home, STARTED_FILE)));
 }
 
 function readRecord(home) {
@@ -279,6 +329,11 @@ module.exports = {
 	SAVED_DIR,
 	PENDING_DIR,
 	RECORD_FILE,
+	STARTED_FILE,
+	clearStarted,
+	hasStarted,
+	isStartupCompleteLine,
+	markStarted,
 	beginSnapshot,
 	buildIds,
 	describeBuild,
