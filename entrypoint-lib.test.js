@@ -249,4 +249,11 @@ assert.match(entrypoint, /HarmonyMods", "Carbon\.Ferrite\.dll"/);
 assert.match(entrypoint, /for \(const sig of \["SIGTERM", "SIGINT"\]\)/);
 assert.match(fs.readFileSync("./.dockerignore", "utf8"), /^eggs$/m);
 
+// Roll Back keeps no copy when Engine moves between Unity and Ferrite.
+assert.strictEqual(lib.engineSwitched("public", "new-engine"), true);
+assert.strictEqual(lib.engineSwitched("new-engine-staging", "staging"), true);
+assert.strictEqual(lib.engineSwitched("public", "staging"), false);
+assert.strictEqual(lib.engineSwitched("new-engine", "new-engine-staging"), false);
+assert.strictEqual(lib.engineSwitched(undefined, "new-engine"), false);
+
 console.log("entrypoint tests passed");

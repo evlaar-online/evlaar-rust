@@ -209,6 +209,20 @@ assert.strictEqual(rollback.buildIds({ 258554: "2", 258552: "1" }), "1,2");
 	assert.ok(fs.existsSync(home), "the server folder itself stays");
 }
 
+// dropSaved removes the saved copy and any half-made one without restoring.
+{
+	const home = tmp();
+	write(home, "bin/a.dll", "v1");
+	const snap = rollback.beginSnapshot(home);
+	snap.keep("bin/a.dll");
+	snap.commit({ created: "c" });
+	write(home, "bin/a.dll", "v2");
+	assert.strictEqual(rollback.dropSaved(home), true);
+	assert.strictEqual(rollback.savedMeta(home), null);
+	assert.strictEqual(read(home, "bin/a.dll"), "v2");
+	assert.strictEqual(rollback.dropSaved(home), false);
+}
+
 // Started: the wrapper's marker, from "Server startup complete" on either engine.
 {
 	const home = tmp();

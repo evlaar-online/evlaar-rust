@@ -217,8 +217,16 @@ function startingState(state, sel) {
 	return installed;
 }
 
+// Whether going from the installed Steam branch to the selected one moves between
+// Unity and Ferrite. Unknown when nothing is recorded as installed.
+function engineSwitched(installedBranch, branch) {
+	if (!installedBranch || !branch) return false;
+	return engine.isFerriteBranch(installedBranch) !== engine.isFerriteBranch(branch);
+}
+
 module.exports = {
 	branchUpdatePlan,
+	engineSwitched,
 	startingState,
 	DEPOTDOWNLOADER,
 	RUST_APP_ID,

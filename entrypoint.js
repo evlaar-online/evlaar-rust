@@ -391,13 +391,22 @@ function startRollbackCopy(sel) {
 	const installed = exists(path.join(HOME, "RustDedicated"));
 	try {
 		const before = rollback.readRecord(HOME);
+		const state = readEggState();
+		// Switching between Unity and Ferrite replaces nearly the whole install, and
+		// the way back is to switch Engine back, so it keeps no copy. A copy of the
+		// other engine's files is dropped: restoring it would not match Engine.
+		const engineSwitch = installed && lib.engineSwitched(state && state.gameBranch || (before.game && before.game.branch), sel.branch);
+		if (engineSwitch) {
+			const dropped = rollback.dropSaved(HOME);
+			info(`Engine changed, so Roll Back keeps no copy of this switch${dropped ? " and the copy it kept from the other engine is removed" : ""}. To go back, change Engine back.`);
+		}
 		// The installed build never started: keep the saved pair and add to it.
-		const extend = installed && !rollback.hasStarted(HOME, before) && Boolean(rollback.savedMeta(HOME));
+		const extend = installed && !engineSwitch && !rollback.hasStarted(HOME, before) && Boolean(rollback.savedMeta(HOME));
 		return {
-			snap: installed ? rollback.beginSnapshot(HOME, { extend }) : null,
+			snap: installed && !engineSwitch ? rollback.beginSnapshot(HOME, { extend }) : null,
 			before,
 			record: { ...before },
-			state: readEggState(),
+			state,
 			versions: installedFrameworkVersions(sel),
 			changed: false
 		};

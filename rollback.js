@@ -250,6 +250,14 @@ function savedMeta(home) {
 	return readJson(path.join(home, SAVED_DIR, "meta.json"));
 }
 
+// Removes the saved build without restoring it. Returns whether there was one.
+function dropSaved(home) {
+	const had = Boolean(savedMeta(home));
+	fs.rmSync(path.join(home, SAVED_DIR), { recursive: true, force: true });
+	fs.rmSync(path.join(home, PENDING_DIR), { recursive: true, force: true });
+	return had;
+}
+
 // Puts the saved build back and removes it. Returns its meta, or null when there
 // is nothing saved.
 function restore(home) {
@@ -337,6 +345,7 @@ module.exports = {
 	beginSnapshot,
 	buildIds,
 	describeBuild,
+	dropSaved,
 	frameworkChanges,
 	gameChanges,
 	createHashCache,
