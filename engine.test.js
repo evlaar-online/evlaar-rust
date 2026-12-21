@@ -336,7 +336,7 @@ assert.strictEqual(engine.classifyDownloadLine("Validating /a"), null);
 const dockerfile = fs.readFileSync("./Dockerfile", "utf8");
 assert.match(dockerfile, /^FROM debian:trixie-slim$/m);
 assert.doesNotMatch(dockerfile, /COPY --from=egg/);
-assert.match(dockerfile, /COPY entrypoint\.js entrypoint-lib\.js engine\.js wrapper\.js wrapper-helpers\.js \//);
+assert.match(dockerfile, /COPY entrypoint\.js entrypoint-lib\.js engine\.js rollback\.js wrapper\.js wrapper-helpers\.js \//);
 assert.match(dockerfile, /CMD \["node", "\/entrypoint\.js"\]/);
 const entry = fs.readFileSync("./entrypoint.js", "utf8");
 assert.match(entry, /engine\.startupForExpansion\(process\.env\.STARTUP\)/);

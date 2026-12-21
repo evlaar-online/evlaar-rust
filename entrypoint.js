@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const { spawn, spawnSync } = require("child_process");
 const engine = require("./engine");
 const lib = require("./entrypoint-lib");
+const rollback = require("./rollback");
 const { ensureDedicatedExecutables } = require("./wrapper-helpers");
 
 const HOME = "/home/container";
@@ -169,7 +170,69 @@ function restoreGameExecutables() {
 	if (ferrite.length) info("Restored execute permission after the Steam download: " + ferrite.join(", "));
 }
 
-async function updateGame(sel, validate) {
+// Lists the files of the branch's current build without downloading them. Null
+// when Steam can't be asked, so the update goes ahead without a Roll Back copy.
+async function listGameBuild(branch) {
+	const dir = path.join(DOWNLOADS, "manifest");
+	try {
+		const bin = await ensureDepotDownloader();
+		fs.rmSync(dir, { recursive: true, force: true });
+		const code = await run(bin, [...lib.depotDownloaderArgs(dir, branch, false), "-manifest-only"]);
+		if (code !== 0) return null;
+		const build = { manifests: {}, date: "", files: [] };
+		for (const name of fs.readdirSync(dir)) {
+			const match = /^manifest_(\d+)_(\d+)\.txt$/.exec(name);
+			if (!match) continue;
+			const parsed = rollback.parseManifest(fs.readFileSync(path.join(dir, name), "utf8"));
+			build.manifests[match[1]] = match[2];
+			if (parsed.date > build.date) build.date = parsed.date;
+			build.files.push(...parsed.files);
+		}
+		return Object.keys(build.manifests).length && build.files.length ? build : null;
+	} catch (err) {
+		debugLog(`listGameBuild: ${err && err.message ? err.message : err}`);
+		return null;
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+// Before a game update: when Steam's build differs from the installed one, keep
+// the files it will change or delete for Roll Back. Also lists the build, so the
+// next update knows which files are the game's.
+async function protectGameFiles(sel, rb) {
+	if (!rb) return;
+	const build = await listGameBuild(sel.branch);
+	if (!build) {
+		warn("Could not list the update's files, so this update keeps no copy of the game files for Roll Back.");
+		return;
+	}
+	const ids = rollback.buildIds(build.manifests);
+	rb.game = { branch: sel.branch, ids, manifests: build.manifests, date: build.date, names: build.files.map((f) => f.name) };
+	if (!rb.snap) return;
+	const installed = rb.before.game;
+	if (installed && installed.branch === sel.branch && installed.ids === ids) return;
+	info("Steam has a different build; keeping a copy of the files it replaces, for Roll Back...");
+	// The update deletes files the installed build has and the new one doesn't. With
+	// no list from an earlier update, the installed branch's current list stands in.
+	// It only decides what is copied, never what is deleted.
+	let installedNames = installed && installed.names;
+	const installedBranch = rb.state && rb.state.gameBranch;
+	if (!installedNames && installedBranch) {
+		const current = installedBranch === sel.branch ? build : await listGameBuild(installedBranch);
+		if (current) installedNames = current.files.map((f) => f.name);
+	}
+	const cache = rollback.createHashCache(HOME);
+	const changes = rollback.gameChanges(HOME, build.files, installedNames, cache);
+	cache.save();
+	rb.snap.keepAll(changes.changed);
+	rb.snap.keepAll(changes.removed);
+	rb.snap.markAdded(changes.added);
+	rb.snap.keepSteamRecords();
+	rb.changed = true;
+}
+
+async function updateGame(sel, validate, rb) {
 	const method = String(process.env.DOWNLOAD_METHOD || "SteamCMD").trim().toLowerCase();
 	const useDepot = method === "depotdownloader" || method === "dd";
 	info(`Updating Rust (${sel.branch} branch) with ${useDepot ? "DepotDownloader" : "SteamCMD"}${validate ? ", validating files" : ""}...`);
@@ -196,6 +259,7 @@ async function updateGame(sel, validate) {
 		reason = err && err.message ? err.message : String(err);
 	}
 	restoreGameExecutables();
+	if (code === 0 && rb && rb.game) rb.record.game = rb.game;
 
 	if (code !== 0) {
 		if (exists(path.join(HOME, "RustDedicated"))) {
@@ -233,14 +297,37 @@ function cleanUpOxide(sel) {
 
 // A missing build or a failed download never stops the server: it warns and
 // starts with whatever framework files are installed.
-async function updateFramework(sel) {
+// A new framework download is unpacked to a staging folder first, so the files it
+// replaces can be kept for Roll Back before they are overwritten.
+async function installFramework(pkg, archive, rb) {
+	const digest = sha256(archive);
+	const installed = rb && rb.before.framework;
+	const same = installed && installed.url === pkg.url && installed.sha256 === digest;
+	if (!rb || !rb.snap || same) {
+		await extract(archive, pkg.kind, HOME);
+	} else {
+		const stage = path.join(DOWNLOADS, "framework");
+		fs.rmSync(stage, { recursive: true, force: true });
+		fs.mkdirSync(stage, { recursive: true });
+		await extract(archive, pkg.kind, stage);
+		const changes = rollback.frameworkChanges(HOME, stage);
+		rb.snap.keepAll(changes.changed);
+		rb.snap.markAdded(changes.added);
+		if (changes.changed.length || changes.added.length) rb.changed = true;
+		fs.cpSync(stage, HOME, { recursive: true, force: true, verbatimSymlinks: true });
+		fs.rmSync(stage, { recursive: true, force: true });
+	}
+	if (rb) rb.record.framework = { url: pkg.url, sha256: digest };
+}
+
+async function updateFramework(sel, rb) {
 	const pkg = lib.frameworkPackage(sel);
 	if (!pkg) return false;
 	info(`Updating ${pkg.label}. Downloading and overwriting the installed files...`);
 	const archive = path.join(DOWNLOADS, pkg.file);
 	try {
 		await download(pkg.url, archive);
-		await extract(archive, pkg.kind, HOME);
+		await installFramework(pkg, archive, rb);
 	} catch (err) {
 		fs.rmSync(archive, { force: true });
 		warn(`Could not update ${pkg.label} (${err && err.message ? err.message : err}). Starting with the installed framework files.`);
@@ -256,10 +343,82 @@ async function updateFramework(sel) {
 			info("Removed the old Ferrite Carbon loader HarmonyMods/Carbon.Ferrite.dll.");
 		}
 	}
-	const names =sel.platform === "oxide" ? ["Oxide Core", "Oxide Rust", "Oxide Ferrite"] : ["Carbon"];
-	const versions = sel.ferrite ? engine.describeInstalledVersions(fs, HOME, names) : "";
-	info(`${pkg.label} is up to date.${versions ? " " + versions + "." : ""}`);
+	const versions = installedFrameworkVersions(sel);
+	info(`${pkg.label} is up to date.${versions && sel.ferrite ? " " + versions + "." : ""}`);
 	return true;
+}
+
+function installedFrameworkVersions(sel) {
+	if (sel.platform === "vanilla") return "";
+	if (sel.ferrite) {
+		const names = sel.platform === "oxide" ? ["Oxide Core", "Oxide Rust", "Oxide Ferrite"] : ["Carbon"];
+		return engine.describeInstalledVersions(fs, HOME, names);
+	}
+	const file = sel.platform === "oxide" ? path.join(MANAGED, "Oxide.Rust.dll") : path.join(HOME, "carbon", "managed", "Carbon.dll");
+	try {
+		const version = engine.readManagedVersion(fs.readFileSync(file));
+		return version ? `${sel.platform === "oxide" ? "Oxide Rust" : "Carbon"} ${version}` : "";
+	} catch (e) {
+		return "";
+	}
+}
+
+// Roll Back is on: put the saved build back once, then hold updates while it stays on.
+function rollBack() {
+	let meta = null;
+	try {
+		meta = rollback.restore(HOME);
+	} catch (err) {
+		warn(`Roll Back could not restore the saved build (${err && err.message ? err.message : err}). Starting with the installed files.`);
+	}
+	if (meta) {
+		const what = rollback.describeBuild(meta);
+		info(`Roll Back: restored ${meta.restoredFiles} files and removed ${meta.removedFiles} that the update added. Back on the build from before ${meta.created}${what ? " (" + what + ")" : ""}.`);
+		if (meta.state) writeEggState(meta.state);
+		else fs.rmSync(STATE_FILE, { force: true });
+	} else {
+		info("Roll Back is on. There is no saved build to restore: it was already restored, or no update has replaced files yet.");
+	}
+	info("Roll Back is on, so the game and framework are not updated. Turn it off to update again.");
+	return meta;
+}
+
+// Collects what this start's updates replace. A server with no game installed yet
+// has nothing to roll back to, so it only records what gets installed.
+function startRollbackCopy(sel) {
+	const installed = exists(path.join(HOME, "RustDedicated"));
+	try {
+		const before = rollback.readRecord(HOME);
+		return {
+			snap: installed ? rollback.beginSnapshot(HOME) : null,
+			before,
+			record: { ...before },
+			state: readEggState(),
+			versions: installedFrameworkVersions(sel),
+			changed: false
+		};
+	} catch (err) {
+		warn(`Roll Back can't keep a copy this start (${err && err.message ? err.message : err}).`);
+		return null;
+	}
+}
+
+function finishRollbackCopy(rb) {
+	if (!rb) return;
+	try {
+		if (!rb.snap) {
+			// First install: nothing to keep.
+		} else if (rb.changed && rb.snap.fileCount + rb.snap.addedCount > 0) {
+			rb.snap.commit({ created: new Date().toISOString(), state: rb.state, record: rb.before, versions: rb.versions });
+			const mb = Math.max(1, Math.round(rb.snap.bytes / 1048576));
+			info(`Kept the previous build for Roll Back: ${rb.snap.fileCount} files (${mb} MB), and ${rb.snap.addedCount} new files to remove.`);
+		} else {
+			rb.snap.discard();
+		}
+		rollback.writeRecord(HOME, rb.record);
+	} catch (err) {
+		warn(`Could not save the Roll Back copy (${err && err.message ? err.message : err}).`);
+	}
 }
 
 function readEggState() {
@@ -390,33 +549,40 @@ async function main() {
 
 	if (sel.moddingRoot) fs.mkdirSync(path.join(HOME, sel.moddingRoot), { recursive: true });
 
-	const leavingOxide = sel.platform !== "oxide" && !sel.ferrite && oxideFilesInManaged().length > 0;
+	const holding = lib.isOn(process.env.ROLLBACK);
+	if (holding) rollBack();
+
+	const leavingOxide = !holding && sel.platform !== "oxide" && !sel.ferrite && oxideFilesInManaged().length > 0;
 	if (leavingOxide) info("Oxide files found while the framework is not Oxide; validating the game to restore its files.");
 
 	const state = readEggState();
-	const plan = lib.branchUpdatePlan(state, sel, process.env);
+	const plan = holding ? { game: false, framework: false } : lib.branchUpdatePlan(state, sel, process.env);
 	const installedFramework = lib.normalizedFramework(sel);
-	const installed = lib.startingState(state, sel);
+	const installed = holding && state ? { ...state } : lib.startingState(state, sel);
 	if (!state) info(`No record of the installed branch yet; treating the installed files as ${sel.branch}.`);
+	const rb = plan.game || plan.framework || leavingOxide ? startRollbackCopy(sel) : null;
 
-	if (plan.game || leavingOxide) {
+	if (holding) {
+		// rollBack() said why nothing updates.
+	} else if (plan.game || leavingOxide) {
 		if (plan.gameSwitched && !lib.isOn(process.env.AUTO_UPDATE)) {
 			info(`Version changed from ${state.gameBranch} to ${sel.branch}; updating the game even though Auto Update is off.`);
 		}
-		if (await updateGame(sel, lib.isOn(process.env.VALIDATE) || leavingOxide)) installed.gameBranch = sel.branch;
+		if (rb) await protectGameFiles(sel, rb);
+		if (await updateGame(sel, lib.isOn(process.env.VALIDATE) || leavingOxide, rb)) installed.gameBranch = sel.branch;
 	} else {
 		info("Auto Update is off; starting the installed game files.");
 	}
 	if (leavingOxide) cleanUpOxide(sel);
 
-	if (sel.platform !== "vanilla") {
+	if (sel.platform !== "vanilla" && !holding) {
 		if (plan.framework) {
 			if (plan.frameworkChanged && !lib.isOn(process.env.FRAMEWORK_UPDATE)) {
 				info(`Framework changed from ${state.framework} to ${installedFramework}; installing it even though Framework Update is off.`);
 			} else if (plan.frameworkSwitched && !lib.isOn(process.env.FRAMEWORK_UPDATE)) {
 				info(`Version changed from ${state.frameworkBranch} to ${sel.branch}; updating the framework even though Framework Update is off.`);
 			}
-			if (await updateFramework(sel)) {
+			if (await updateFramework(sel, rb)) {
 				installed.frameworkBranch = sel.branch;
 				installed.framework = installedFramework;
 			}
@@ -424,6 +590,7 @@ async function main() {
 			warn("Framework Update is off; using the installed framework files.");
 		}
 	}
+	finishRollbackCopy(rb);
 	writeEggState(installed);
 	await syncExtensions(sel);
 	fs.rmSync(DOWNLOADS, { recursive: true, force: true });

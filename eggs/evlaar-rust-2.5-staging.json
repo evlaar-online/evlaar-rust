@@ -322,6 +322,16 @@
             "field_type": "text"
         },
         {
+            "name": "Roll Back",
+            "description": "Put back the Rust and framework files from before the last update that replaced them, then pause updates while this is on. One earlier build is kept. Saves, plugins, configs and data are not touched. Turn it off to update again.",
+            "env_variable": "ROLLBACK",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        },
+        {
             "name": "Gamemode",
             "description": "Gamemode of Rust - Choose between none (default),vanilla,survival,softcore,hardcore",
             "env_variable": "GAMEMODE",

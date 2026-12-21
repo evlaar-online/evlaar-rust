@@ -35,7 +35,7 @@ USER container
 ENV USER=container HOME=/home/container
 WORKDIR /home/container
 
-COPY entrypoint.js entrypoint-lib.js engine.js wrapper.js wrapper-helpers.js /
+COPY entrypoint.js entrypoint-lib.js engine.js rollback.js wrapper.js wrapper-helpers.js /
 
 # tini reaps zombies and passes SIGTERM to the entrypoint, which hands it to the
 # wrapper so Rust can save through RCON before the container stops.
