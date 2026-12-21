@@ -212,7 +212,9 @@ async function protectGameFiles(sel, rb) {
 	if (!rb.snap) return;
 	const installed = rb.before.game;
 	if (installed && installed.branch === sel.branch && installed.ids === ids) return;
-	info("Steam has a different build; keeping a copy of the files it replaces, for Roll Back...");
+	if (!installed) info("No record of the installed build yet; keeping a copy of the files this update replaces, for Roll Back...");
+	else if (installed.branch !== sel.branch) info(`Version changed from ${installed.branch} to ${sel.branch}; keeping a copy of the files the switch replaces, for Roll Back...`);
+	else info(`Steam has a different build (${build.date}) from the installed one (${installed.date || "unknown date"}); keeping a copy of the files it replaces, for Roll Back...`);
 	// The update deletes files the installed build has and the new one doesn't. With
 	// no list from an earlier update, the installed branch's current list stands in.
 	// It only decides what is copied, never what is deleted.
